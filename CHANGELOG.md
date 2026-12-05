@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.24 — 2026-12-05
+
+- `zils train submit --base-channel latest` (and `base_channel="latest"` in the
+  SDK and MCP) works again. The service's latest channel now trains on
+  `d3-mini-4.5b-2026w49`, the weekly z3-mini soup for 2026 week 49, and earlier
+  releases refused that profile before sending the request.
+
 ## 0.4.23 — 2026-11-18
 
 - The MCP server's instructions say every `zils` command also runs as
