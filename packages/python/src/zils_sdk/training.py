@@ -32,6 +32,10 @@ MODEL_PINS = {
         "zils-ai/d3-mini-4.5b-zils-r5",
         "e03e3a380a7cced24a00092a7eb0e1dd2290aade",
     ),
+    "d3-mini-4.5b-2026w49": (
+        "zils-ai/z3-mini-weekly",
+        "018bc1c8c93c4ce56070b927ce13a264f4077c55",
+    ),
     "d3-lite-0.8b-v1": ("vllm-sr/d3-lite", "03560c26f5199c3c04129a2ccb38960c913635e0"),
     "d3-nano-2.2b-v1": ("vllm-sr/d3-nano", "462efc366229ea268cf4eed3738b3fc4415e4817"),
     "d3-flash-8.4b-v1": ("vllm-sr/d3-flash", "13dc1cc8ef23caefa765907e1d764751e5629f7d"),
@@ -42,6 +46,7 @@ MODEL_PINS = {
 MODEL_POOLS = {
     D3: "d3-mini",
     "d3-mini-4.5b-zils-r5": "d3-mini",
+    "d3-mini-4.5b-2026w49": "d3-mini",
     "d3-lite-0.8b-v1": "d3-lite",
     "d3-nano-2.2b-v1": "d3-nano",
     "d3-flash-8.4b-v1": "d3-flash",

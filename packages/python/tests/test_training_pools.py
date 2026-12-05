@@ -117,6 +117,30 @@ class PoolTests(unittest.TestCase):
             self.assertFalse(fixture.objects)
 
 
+WEEKLY = {
+    **MODEL,
+    "id": "d3-mini-4.5b-2026w49",
+    "name": "z3-mini weekly soup 2026-w49",
+    "base": "zils-ai/z3-mini-weekly",
+    "base_revision": "018bc1c8c93c4ce56070b927ce13a264f4077c55",
+}
+
+
+class ChannelTests(unittest.TestCase):
+    def test_latest_channel_selects_the_weekly_profile(self):
+        config = {"model": MODEL, "channels": {"stable": MODEL, "latest": WEEKLY}}
+        self.assertEqual(
+            training.select_model(config, base_channel="latest"),
+            {"model": WEEKLY, "base_channel": "latest"},
+        )
+        self.assertEqual(training.select_model(config)["model"], MODEL)
+        with self.assertRaises(ValueError):
+            training.select_model(
+                {"channels": {"latest": {**WEEKLY, "base_revision": "0" * 40}}},
+                base_channel="latest",
+            )
+
+
 class PoolCliTests(unittest.TestCase):
     setUp = terminal.TrainingCliTests.setUp
     signin = terminal.TrainingCliTests.signin
