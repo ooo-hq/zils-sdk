@@ -269,6 +269,15 @@ def public_status(job):
         "ready",
     }:
         result["workflow"] = workflow["state"]
+        # Why a job waits for a worker, in the service's own words: shown only if plain and short.
+        reason = workflow.get("message")
+        if (
+            workflow["state"] == "waiting_worker"
+            and isinstance(reason, str)
+            and len(reason) <= 300
+            and reason.isprintable()
+        ):
+            result["waiting"] = reason
     if job["status"] == "failed":
         result["cancelled"] = job.get("error") == "Cancelled by customer."
         if not result["cancelled"] and isinstance(job.get("error"), str):
