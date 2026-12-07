@@ -141,6 +141,67 @@ class ChannelTests(unittest.TestCase):
             )
 
 
+# A weekly profile this SDK release has never seen (ZIL-231): the service advertises it under channels.latest.
+NEXT_WEEK = {
+    **MODEL,
+    "id": "d3-mini-4.5b-2026w50",
+    "name": "z3-mini weekly soup 2026-w50",
+    "base": "zils-ai/z3-mini-weekly",
+    "base_revision": "a" * 40,
+    "parent": {"id": MODEL["id"], "base_revision": MODEL["base_revision"]},
+}
+
+
+class UnlistedWeeklyProfileTests(unittest.TestCase):
+    def config(self, latest):
+        return {"model": MODEL, "channels": {"stable": MODEL, "latest": latest}}
+
+    def test_an_unlisted_weekly_profile_from_discovery_is_selectable(self):
+        self.assertEqual(
+            training.select_model(self.config(NEXT_WEEK), base_channel="latest"),
+            {"model": NEXT_WEEK, "base_channel": "latest"},
+        )
+        self.assertEqual(
+            training.select_model(self.config(NEXT_WEEK), model=NEXT_WEEK["id"])["model"],
+            NEXT_WEEK,
+        )
+        self.assertTrue(training.supported_model(NEXT_WEEK))
+        self.assertTrue(training.profiled(NEXT_WEEK["id"]))
+
+    def test_a_weekly_profile_outside_the_bounds_is_refused(self):
+        bad = {
+            "other repository": {**NEXT_WEEK, "base": "someone/z3-mini-weekly"},
+            "short revision": {**NEXT_WEEK, "base_revision": "a" * 39},
+            "branch name": {**NEXT_WEEK, "base_revision": "main"},
+            "no parent": {k: v for k, v in NEXT_WEEK.items() if k != "parent"},
+            "other parent": {
+                **NEXT_WEEK,
+                "parent": {**NEXT_WEEK["parent"], "base_revision": "b" * 40},
+            },
+            "parent with extra field": {**NEXT_WEEK, "parent": {**NEXT_WEEK["parent"], "x": 1}},
+            "not a week": {**NEXT_WEEK, "id": "d3-mini-4.5b-latest"},
+            "week 54": {**NEXT_WEEK, "id": "d3-mini-4.5b-2026w54"},
+            "other size": {**NEXT_WEEK, "id": "d3-lite-0.8b-2026w50"},
+        }
+        for name, latest in bad.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                training.select_model(self.config(latest), base_channel="latest")
+            self.assertFalse(training.supported_model(latest), name)
+
+    def test_listed_profiles_keep_their_exact_pins(self):
+        # w49 is pinned in this release: a different revision under its id is refused, parent or not.
+        moved = {**WEEKLY, "base_revision": "a" * 40, "parent": NEXT_WEEK["parent"]}
+        with self.assertRaises(ValueError):
+            training.select_model(self.config(moved), base_channel="latest")
+        self.assertFalse(training.supported_model({**MODEL, "base_revision": "a" * 40}))
+
+    def test_an_unlisted_weekly_profile_cannot_be_used_with_another_pool(self):
+        catalog_config = {"pools": catalog()}
+        catalog_config["pools"]["d3-lite"]["channels"]["latest"] = NEXT_WEEK
+        with self.assertRaises(ValueError):
+            training.select_model(catalog_config, pool="d3-lite", base_channel="latest")
+
+
 class PoolCliTests(unittest.TestCase):
     setUp = terminal.TrainingCliTests.setUp
     signin = terminal.TrainingCliTests.signin
@@ -185,6 +246,27 @@ class PoolDownloadTests(unittest.TestCase):
                 training.verify_checkpoint(
                     self.out, bad, records, "33333333-3333-4333-8333-333333333333"
                 )
+
+
+class UnlistedWeeklyEndToEndTests(unittest.TestCase):
+    setUp = workflows.TrainingTests.setUp
+    client = workflows.TrainingTests.client
+    POLICY = {"min_accuracy": 0.8, "min_brier_improvement": 0.01}
+
+    def test_submit_and_download_on_an_unlisted_weekly_profile(self):
+        with training_server() as fixture:
+            fixture.session["config"]["channels"] = {"stable": MODEL, "latest": NEXT_WEEK}
+            result = self.client(fixture).submit(
+                "weekly", self.files, self.POLICY, True, base_channel="latest"
+            )
+            request = json.loads(next(c[3] for c in fixture.calls if c[:2] == ("POST", "/v1/jobs")))
+            self.assertEqual(request["model"], NEXT_WEEK)
+            self.assertEqual(fixture.jobs[result["id"]]["model"], NEXT_WEEK)
+        with training_server() as fixture:
+            job, digest = downloads.accepted(fixture, NEXT_WEEK)
+            out = self.files["train"].parent / "weekly-download"
+            self.assertEqual(self.client(fixture).download(job["id"], out)["sha256"], digest)
+            self.assertEqual(json.loads((out / "model.json").read_text())["profile"], NEXT_WEEK)
 
 
 class ServiceWithoutPoolsTests(unittest.TestCase):

@@ -21,7 +21,7 @@ def accepted(fixture, model=MODEL):
                 "model": model["id"],
                 "kind": "adapter",
                 "temperature": 1.25,
-                **({"profile": model} if model["id"] in training.PROFILED else {}),
+                **({"profile": model} if training.profiled(model["id"]) else {}),
             }
         ).encode(),
     }
