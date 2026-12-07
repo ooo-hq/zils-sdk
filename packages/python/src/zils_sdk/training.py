@@ -55,6 +55,11 @@ MODEL_POOLS = {
 TRAINABLE = tuple(MODEL_POOLS)
 # These profiles embed their full pinned profile in the checkpoint's model.json.
 PROFILED = (H2O, *TRAINABLE)
+# The latest channel moves to a new weekly z3-mini soup (d3-mini-4.5b-YYYYwNN) more often than this SDK ships.
+# A weekly profile not listed above is accepted only inside these bounds: the weekly repository at an exact
+# commit, with the pinned d3-mini as its parent. Listed profiles keep their exact pins.
+WEEKLY_PROFILE = re.compile(r"d3-mini-4\.5b-20\d\dw(?:0[1-9]|[1-4]\d|5[0-3])")
+WEEKLY_BASE = "zils-ai/z3-mini-weekly"
 ARTIFACTS = ("adapter_config.json", "adapter_model.safetensors", "model.json", "release.json")
 MAX_ARTIFACT_BYTES = 512 * 1024 * 1024
 MAX_RELEASE_BYTES = 1024 * 1024
@@ -72,13 +77,39 @@ STATUSES = {
 }
 
 
+def weekly_profile(model):
+    """An unlisted weekly soup profile inside the bounds above."""
+    return (
+        isinstance(model, dict)
+        and isinstance(model.get("id"), str)
+        and model["id"] not in MODEL_PINS
+        and WEEKLY_PROFILE.fullmatch(model["id"]) is not None
+        and model.get("base") == WEEKLY_BASE
+        and isinstance(model.get("base_revision"), str)
+        and re.fullmatch(r"[0-9a-f]{40}", model["base_revision"]) is not None
+        and model.get("parent") == {"id": D3, "base_revision": MODEL_PINS[D3][1]}
+    )
+
+
+def pool_of(model_id):
+    if model_id in MODEL_POOLS:
+        return MODEL_POOLS[model_id]
+    if model_id not in MODEL_PINS and WEEKLY_PROFILE.fullmatch(model_id):
+        return "d3-mini"
+    return None
+
+
+def profiled(model_id):
+    return model_id in PROFILED or pool_of(model_id) == "d3-mini"
+
+
 def supported_model(model, *, trainable=False):
     return (
         isinstance(model, dict)
         and isinstance(model.get("id"), str)
         and model["id"] in (TRAINABLE if trainable else MODEL_PINS)
         and (model.get("base"), model.get("base_revision")) == MODEL_PINS[model["id"]]
-    )
+    ) or weekly_profile(model)
 
 
 def select_model(config, *, pool=None, base_channel=None, model=None):
@@ -87,11 +118,11 @@ def select_model(config, *, pool=None, base_channel=None, model=None):
         if base_channel is not None and base_channel not in ("stable", "latest"):
             raise ValueError("Invalid base channel")
         requested = model.get("id") if isinstance(model, dict) else model
-        if requested is not None and (
-            not isinstance(requested, str) or requested not in MODEL_POOLS
-        ):
+        if requested is not None and (not isinstance(requested, str) or pool_of(requested) is None):
             raise ValueError("Unknown model")
-        selected_pool = pool if pool is not None else MODEL_POOLS.get(requested, "d3-mini")
+        selected_pool = (
+            pool if pool is not None else (pool_of(requested) if requested else "d3-mini")
+        )
         if not isinstance(selected_pool, str) or selected_pool not in MODEL_POOLS.values():
             raise ValueError("Unknown pool")
         channel = base_channel or "stable"
@@ -119,7 +150,7 @@ def select_model(config, *, pool=None, base_channel=None, model=None):
             selected = channels[channel]
         if (
             not supported_model(selected, trainable=True)
-            or MODEL_POOLS[selected["id"]] != selected_pool
+            or pool_of(selected["id"]) != selected_pool
             or (requested is not None and requested != selected["id"])
             or (isinstance(model, dict) and model != selected)
         ):
@@ -367,10 +398,10 @@ def verify_checkpoint(directory, job, records, round_id):
         if (
             set(metadata)
             - {"version", "model", "kind", "temperature", "calibration"}
-            - ({"profile"} if model["id"] in PROFILED else set())
+            - ({"profile"} if profiled(model["id"]) else set())
             or metadata["version"] != "zils-checkpoint/v1"
             or metadata["model"] != model["id"]
-            or (model["id"] in PROFILED and metadata.get("profile") != model)
+            or (profiled(model["id"]) and metadata.get("profile") != model)
             or metadata["kind"] != "adapter"
             or type(temperature) not in (int, float)
             or not math.isfinite(temperature)
