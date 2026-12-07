@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.25 — 2026-12-07
+
+- `--base-channel latest` keeps working when the latest channel moves to a new
+  weekly z3-mini soup. The SDK, CLI and MCP now accept a weekly profile this
+  release has never seen (`d3-mini-4.5b-YYYYwNN`), but only inside fixed bounds:
+  the weights must be in `zils-ai/z3-mini-weekly` at an exact commit, with the
+  pinned `d3-mini-4.5b-v1` as the parent. Profiles this release lists keep their
+  exact pins, and anything outside the bounds is still refused before a request
+  is sent (ZIL-231).
+
 ## 0.4.24 — 2026-12-05
 
 - `zils train submit --base-channel latest` (and `base_channel="latest"` in the
