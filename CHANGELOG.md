@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.26 — 2026-12-10
+
+- `zils fit train` (and the `train_prepare` MCP tool for logs) also writes
+  `held-out.jsonl` and `held-out-questions.json`: the rows the model does not
+  train on, asked the way it is trained. Measure the trained model with
+  `zils fit run` on those files, never on the whole log, which holds its
+  training rows (ZIL-232).
+- The `zils-fit` skill can switch an LLM call to Zils in a pull request, only
+  for a question that measured `ok`: Zils answers at or above the measured
+  cutoff, and the existing call runs below it, on an error or on a timeout. It
+  adds an off switch and tests, and the agent never merges (ZIL-232).
+
 ## 0.4.25 — 2026-12-07
 
 - `--base-channel latest` keeps working when the latest channel moves to a new
