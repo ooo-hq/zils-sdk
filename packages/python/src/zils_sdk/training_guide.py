@@ -91,7 +91,9 @@ its next move) rather than in a file of past examples, collect the examples from
 - To train, call train_prepare with the log or folder as input, the questions, and decide set to the question;
   then continue from step 3 (pass bars, open or private, submit, wait, report). Train only on answers that are
   right (real outcomes, or the program's answers when the goal is to copy it), never on inputs you wrote to test.
-- After training, run fit_run again with the trained model's API id as model and show the user both results.
+- After training, run fit_run with the trained model's API id as model on train_prepare's held_out files (log
+  and questions): the rows it never trained on, asked the way it was trained. Never measure it on the whole log,
+  which holds its training rows. Show the user both results.
 
 ## 8. Use the model
 An accepted model has an API model id (train_status shows it). Call it with decide, passing that id as model.

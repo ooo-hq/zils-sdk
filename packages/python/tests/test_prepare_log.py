@@ -98,6 +98,44 @@ class PrepareLogTests(unittest.TestCase):
             {s: out / f"{s}.jsonl" for s in training_data.SPLITS}
         )  # the service's own check
 
+    def test_held_out_rows_are_a_fit_log_in_the_shape_the_model_trains_on(self):
+        from zils_sdk import fit
+
+        result = training_prepare.prepare_log(self.logs, questions=QUESTIONS, out=self.root / "out")
+        out = self.root / "out"
+        self.assertEqual(
+            result["held_out"],
+            {"log": str(out / "held-out.jsonl"), "questions": str(out / "held-out-questions.json")},
+        )
+        held = [
+            json.loads(line) for line in (out / "held-out.jsonl").read_text().splitlines() if line
+        ]
+        cases = {split: read_split(out, split) for split in training_data.SPLITS}
+        unseen = cases["calibration"] + cases["test"]
+        # Exactly the rows the model never trains on, each as the model is asked it.
+        self.assertEqual(
+            sorted(json.dumps(h, sort_keys=True) for h in held),
+            sorted(
+                json.dumps(
+                    {"question": "next_action", "state": c["state"], "answer": c["label"]},
+                    sort_keys=True,
+                )
+                for c in unseen
+            ),
+        )
+        trained = {json.dumps(c["state"], sort_keys=True) for c in cases["train"]}
+        self.assertFalse(trained & {json.dumps(h["state"], sort_keys=True) for h in held})
+        questions = json.loads((out / "held-out-questions.json").read_text())
+        self.assertEqual(questions, {"next_action": cases["test"][0]["question"]})
+        # `zils fit run` takes both files as they are.
+        rows = fit.run_rows(questions, out / "held-out.jsonl", target=0.95, max_rows=1000)
+        self.assertEqual(len(rows), len(unseen))
+        with self.assertRaisesRegex(ValueError, "held-out.jsonl already exists"):
+            (out / "train.jsonl").unlink()
+            (out / "calibration.jsonl").unlink()
+            (out / "test.jsonl").unlink()
+            training_prepare.prepare_log(self.logs, questions=QUESTIONS, out=out)
+
     def test_without_questions_the_answers_seen_are_the_options(self):
         result = training_prepare.prepare_log(self.logs, out=self.root / "out")
         case = read_split(self.root / "out", "train")[0]
@@ -245,7 +283,10 @@ class CommandTests(unittest.TestCase):
                 "status": "validating",
             }
 
-        with patch("zils_sdk.training.TrainingClient.submit", submit), patch("builtins.print"):
+        with (
+            patch("zils_sdk.training.TrainingClient.submit", submit),
+            patch("builtins.print") as printed,
+        ):
             code, said = self.cli(
                 "fit",
                 "train",
@@ -277,6 +318,11 @@ class CommandTests(unittest.TestCase):
             {s: Path(p) for s, p in submitted["files"].items()},
             {s: self.root / "out" / f"{s}.jsonl" for s in training_data.SPLITS},
         )
+        # The follow-up measures the trained model on rows it never saw, never on the whole log.
+        follow_up = str(printed.call_args_list[-1].args[0])
+        self.assertIn(f"--log {self.root / 'out' / 'held-out.jsonl'}", follow_up)
+        self.assertIn(f"--questions {self.root / 'out' / 'held-out-questions.json'}", follow_up)
+        self.assertNotIn(f"--log {self.logs}", follow_up)
 
 
 if __name__ == "__main__":

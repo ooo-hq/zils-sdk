@@ -122,7 +122,7 @@ report measures whether Zils can replace that call without changing behaviour.
 To measure who is right, put verified answers (real outcomes or human labels) in
 the log's `answer` field.
 
-If a question misses, train a model on the same log (step 4).
+If a question misses, train a model on the log (step 4).
 
 ## 4. Train
 
@@ -144,8 +144,17 @@ field to each line: an episode's decisions stay in one split, so the test
 measures new episodes. A situation already logged earlier is left out and
 counted, because the same input in two splits would grade a memorised answer.
 
-When `zils train status` shows the API model, measure it on the same log:
+Next to the splits it writes `held-out.jsonl` and `held-out-questions.json`: the
+calibration and test rows, which the model never trains on, asked the way the
+trained model is asked (the question's wording in `state.decision`, your state
+in `state.information`). When `zils train status` shows the API model, measure
+it on those, not on the whole log, which holds the rows it trained on:
 
 ```sh
-zils fit run --questions questions.json --log fit-log.jsonl --model <API model id>
+zils fit run --log zils-training/is-urgent/held-out.jsonl \
+  --questions zils-training/is-urgent/held-out-questions.json --model <API model id>
 ```
+
+Call the trained model in that same shape from your code. The threshold this
+run reports needs about 150 held-out rows (about 500 logged decisions) before
+it is more than `too_few_rows`.
