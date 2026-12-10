@@ -495,7 +495,24 @@ def prepare_log(source, *, questions=None, decide=None, question=None, out=None,
             if case["question"] is None:
                 case["question"] = {"type": "choice", "criteria": {o: o for o in options}}
     splits = split_groups(list(groups.values()), sorted(outcomes))
-    files, checked = _write_splits(out, name, splits)
+    folder = Path(out) if out else Path("zils-training") / name
+    held_out = {"log": folder / "held-out.jsonl", "questions": folder / "held-out-questions.json"}
+    for path in held_out.values():
+        if path.exists():
+            raise ValueError(
+                f"{path} already exists. Choose another --out folder; nothing was written."
+            )
+    files, checked = _write_splits(folder, name, splits)
+    # The rows the model never trains on, as a fit log asked the way the model is trained: `zils fit run`
+    # on these files measures the trained model honestly and fits its confidence cutoff.
+    unseen = splits["calibration"] + splits["test"]
+    with held_out["log"].open("x", encoding="utf-8") as handle:
+        handle.writelines(
+            json.dumps({"question": decide, "state": c["state"], "answer": c["label"]}) + "\n"
+            for c in unseen
+        )
+    with held_out["questions"].open("x", encoding="utf-8") as handle:
+        handle.write(json.dumps({decide: unseen[0]["question"]}, indent=2) + "\n")
     return {
         "name": name,
         "decide": decide,
@@ -509,6 +526,7 @@ def prepare_log(source, *, questions=None, decide=None, question=None, out=None,
         "repeats_left_out": repeats,
         "conflicting_repeats": conflicts,
         "files": {s: str(p) for s, p in files.items()},
+        "held_out": {k: str(p) for k, p in held_out.items()},
         "counts": {s: v["count"] for s, v in checked["files"].items()},
         "ceiling_usd": checked["ceiling_usd"],
         "next": (

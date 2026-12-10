@@ -127,7 +127,24 @@ class SkillTests(unittest.TestCase):
 
         skill = files("zils_sdk").joinpath("skills/zils-fit/SKILL.md").read_text()
         self.assertIn("zils fit train", skill)
-        self.assertIn("zils fit run --model", skill.replace("\n", " "))
+        # The trained model is measured on its held-out rows, never on the log it trained on.
+        self.assertIn("--log <held-out.jsonl> --questions <held-out-questions.json>", skill)
+
+    def test_the_fit_skill_switches_code_only_through_a_reviewed_pull_request(self):
+        from importlib.resources import files
+
+        skill = files("zils_sdk").joinpath("skills/zils-fit/SKILL.md").read_text()
+        swap = skill.split("## Switching an LLM call in a pull request", 1)[1]
+        for rule in (
+            "status is `ok`",  # only a question that passed
+            "never merge",
+            "`threshold`",  # the cutoff comes from the measurement
+            "existing LLM call unchanged",  # the fallback
+            "off switch",
+            "ZILS_API_KEY",
+            'Never write "no accuracy loss" from agreement alone',
+        ):
+            self.assertIn(rule, swap)
 
 
 if __name__ == "__main__":

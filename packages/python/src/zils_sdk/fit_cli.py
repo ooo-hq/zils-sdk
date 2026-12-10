@@ -342,10 +342,11 @@ def _train(args):
         print(json.dumps({"prepared": prepared, "job": job}, ensure_ascii=False))
         return
     print(render(job))
-    questions = f" --questions {args.questions}" if args.questions else ""
+    held_out = prepared["held_out"]
     print(
-        f"When it is ready (zils train status {job['id']}), measure it on the same log: "
-        f"zils fit run --log {args.log}{questions} --model <its API model id>"
+        f"When it is ready (zils train status {job['id']}), measure it on the rows it did not train on: "
+        f"zils fit run --log {held_out['log']} --questions {held_out['questions']} "
+        "--model <its API model id>"
     )
 
 
