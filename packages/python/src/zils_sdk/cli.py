@@ -10,7 +10,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import ZilsClient, ZilsError, __version__, account, fit_cli, merge_cli, training_cli
+from . import (
+    ZilsClient,
+    ZilsError,
+    __version__,
+    account,
+    fit_cli,
+    guard_cli,
+    merge_cli,
+    training_cli,
+)
 from ._config import DEFAULT_BASE_URL, setting, validate_key, validate_url
 from ._input import check_request, error_message, parse_json
 from ._training_http import TrainingError
@@ -98,6 +107,7 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("mcp", help="Run the Zils MCP server over stdio for an agent")
     training_cli.add_parser(commands)
     fit_cli.add_parser(commands)
+    guard_cli.add_parser(commands)
     merge_cli.add_parser(commands)
     return root
 
@@ -159,6 +169,9 @@ def run(args) -> None:
         return
     if args.command == "fit":
         fit_cli.run(args)
+        return
+    if args.command == "guard":
+        guard_cli.run(args)
         return
     if args.command == "merge":
         merge_cli.run(args)

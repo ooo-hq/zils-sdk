@@ -44,7 +44,7 @@ an MCP server for coding agents.
 [Replace a classifier prompt](#replace-a-classifier-prompt) ·
 [Train your own model](#train-your-own-model) ·
 [Merge models](#merge-models-on-your-machine) ·
-[Rank](#rank-a-short-list) · [MCP](#use-from-an-agent-mcp) ·
+[Rank](#rank-a-short-list) · [Guard](#guard-coding-agents) · [MCP](#use-from-an-agent-mcp) ·
 [Install](#install) · [Mining](#mining) · [Development](#development)
 
 ## Where does Zils fit in your code?
@@ -205,6 +205,22 @@ comparing each pair in both orders and fitting relative strengths locally.
 instead: 10 judgments for 10 items rather than 90. Ranking is experimental:
 scores are relative strengths, and accuracy needs task-specific evaluation. See
 the [ranking guide](docs/developer-tools.md#ranking).
+
+## Guard coding agents
+
+Screen fetched pages, shell fetches (`curl`/`gh`/`glab`), and MCP tool responses
+for off-task instructions aimed at AI agents (such as GitLab 19.2+'s hidden
+`GitLab AI Context` block), then label false alarms or misses to train your own
+adapter:
+
+```sh
+zils guard install                                              # Claude Code WebFetch + Bash hooks
+zils guard mcp -- npx -y @modelcontextprotocol/server-github    # wrap any stdio MCP server
+zils guard report                                               # review flagged items
+```
+
+See the [guard guide](docs/guard.md) for all commands (`check`, `install`,
+`mcp`, `report`, `label`, `train`).
 
 ## Use from an agent (MCP)
 
