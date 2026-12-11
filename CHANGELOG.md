@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.28 — 2026-12-10
+
+- `zils guard`: new CLI subcommand group to screen fetched web pages, fetch-like
+  shell commands (`curl`, `wget`, `gh`, `glab`, etc.), and MCP tool outputs for
+  off-task instructions aimed at AI agents (`zils guard check`, `install`,
+  `uninstall`, `hook`, `report`, `label`, `train`).
+- `zils guard mcp -- <server>`: zero-dependency stdio MCP screening proxy that
+  tracks `tools/call` arguments for task context and screens responses before
+  the host LLM sees them (`--mode warn` or `--mode block`, `--skip-tools`,
+  `--fail-closed`). Works with Claude Code, Cursor, Codex, and any stdio MCP host.
+- Added standalone `examples/page-guard/` example and `docs/guard.md` guide.
+
 ## 0.4.27 — 2026-12-10
 
 - `zils fit train` marks each row in `held-out.jsonl` with its split. The
