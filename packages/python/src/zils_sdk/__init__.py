@@ -23,7 +23,7 @@ from ._ranking import RankedItem
 from .client import AsyncZilsClient, RankResult, SystemOneResponse, Usage, ZilsClient
 from .fit import record
 
-__version__ = "0.4.27"
+__version__ = "0.4.28"
 __all__ = [
     "APIError",
     "Answer",
