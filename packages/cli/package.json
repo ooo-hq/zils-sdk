@@ -1,6 +1,6 @@
 {
   "name": "@zils/cli",
-  "version": "0.4.26",
+  "version": "0.4.27",
   "description": "Sign in, train, and call Zils decision models from your terminal",
   "license": "MIT",
   "mcpName": "ai.zils/zils",

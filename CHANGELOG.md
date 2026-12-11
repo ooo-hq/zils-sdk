@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.27 — 2026-12-10
+
+- `zils fit train` marks each row in `held-out.jsonl` with its split. The
+  training service tunes a model's confidence on the calibration split, so
+  `zils fit run` now picks the cutoff on calibration rows and checks it on test
+  rows, which nothing has seen; `handled`, `accuracy_handled` and the `ok` status
+  come only from test rows. Logs without a split are measured as before (ZIL-232).
+- The `zils-fit` skill names one Python install (the release wheel, pinned to the
+  CLI version), says what stays out of a switch pull request, and asks for the
+  current model's price with a link to the provider's pricing page (ZIL-232).
+
 ## 0.4.26 — 2026-12-10
 
 - `zils fit train` (and the `train_prepare` MCP tool for logs) also writes
