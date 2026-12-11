@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "WebFetch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I /ABSOLUTE/PATH/TO/zils-sdk/examples/page-guard/guard.py",
+            "timeout": 30,
+            "statusMessage": "Page guard checking the fetched page..."
+          }
+        ]
+      }
+    ]
+  }
+}
