@@ -102,6 +102,23 @@ class SlopGuardTests(unittest.TestCase):
             self.assertEqual(cfg["api_key"], "saved_key")
             self.assertEqual(cfg["model"], "zils-shared")
 
+    def test_build_state_normalizes_rest_change_types(self):
+        st = slop_guard.build_state(
+            repo_language="Python",
+            title="Remove old file",
+            body="Cleanup",
+            base_branch="main",
+            additions=0,
+            deletions=10,
+            changed_files_count=2,
+            first_commit_headline="Remove old file",
+            files=[
+                {"filename": "old.py", "status": "removed", "additions": 0, "deletions": 10},
+                {"filename": "same.py", "status": "unchanged", "additions": 0, "deletions": 0},
+            ],
+        )
+        self.assertEqual([f["change"] for f in st["files"]], ["DELETED", "CHANGED"])
+
     def test_score_state_flagged_and_clean(self):
         st = slop_guard.build_state(
             repo_language="Python",

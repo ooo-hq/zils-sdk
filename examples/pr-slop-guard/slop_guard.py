@@ -206,6 +206,17 @@ def assert_no_leak_keys(obj: Any, trail: str = "state") -> None:
             assert_no_leak_keys(item, f"{trail}[{i}]")
 
 
+_REST_TO_GRAPHQL_CHANGE = {
+    "REMOVED": "DELETED",
+    "UNCHANGED": "CHANGED",
+}
+
+
+def normalize_change_type(raw: Any) -> str:
+    val = str(raw or "MODIFIED").strip().upper()
+    return _REST_TO_GRAPHQL_CHANGE.get(val, val or "MODIFIED")
+
+
 def build_state(
     *,
     repo_language: str,
@@ -231,7 +242,7 @@ def build_state(
         "files": [
             {
                 "path": str(f.get("path") or f.get("filename") or ""),
-                "change": str(f.get("change") or f.get("changeType") or f.get("status") or "MODIFIED").upper(),
+                "change": normalize_change_type(f.get("change") or f.get("changeType") or f.get("status")),
                 "additions": int(f.get("additions") or 0),
                 "deletions": int(f.get("deletions") or 0),
             }
