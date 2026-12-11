@@ -225,7 +225,15 @@ npm install @zils/sdk       # TypeScript/JavaScript client
 ```
 
 First use of the CLI sets up its bundled Python code in a private cache;
-dependencies come from PyPI. The Python SDK installs from this repository:
+dependencies come from PyPI. The Python SDK is not on PyPI; each GitHub release
+carries its wheel. In an app, pin that wheel (replace `0.4.26` with the release
+you want):
+
+```sh
+python -m pip install "zils-sdk @ https://github.com/ooo-hq/zils-sdk/releases/download/v0.4.26/zils_sdk-0.4.26-py3-none-any.whl"
+```
+
+From a checkout of this repository, with the MCP server:
 
 ```sh
 python -m pip install "./packages/python[mcp]"

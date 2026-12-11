@@ -506,10 +506,16 @@ def prepare_log(source, *, questions=None, decide=None, question=None, out=None,
     # The rows the model never trains on, as a fit log asked the way the model is trained: `zils fit run`
     # on these files measures the trained model honestly and fits its confidence cutoff.
     unseen = splits["calibration"] + splits["test"]
+    # The split travels with each row: the service fits confidence on calibration, so
+    # `zils fit run` picks the cutoff there and checks it on test, which nothing saw.
     with held_out["log"].open("x", encoding="utf-8") as handle:
         handle.writelines(
-            json.dumps({"question": decide, "state": c["state"], "answer": c["label"]}) + "\n"
-            for c in unseen
+            json.dumps(
+                {"question": decide, "state": c["state"], "answer": c["label"], "split": split}
+            )
+            + "\n"
+            for split in ("calibration", "test")
+            for c in splits[split]
         )
     with held_out["questions"].open("x", encoding="utf-8") as handle:
         handle.write(json.dumps({decide: unseen[0]["question"]}, indent=2) + "\n")

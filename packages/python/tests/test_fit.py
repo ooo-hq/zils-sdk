@@ -197,6 +197,37 @@ class MeasureTests(unittest.TestCase):
         self.assertNotEqual(first["logged"], first["zils"])
         self.assertEqual(report["rows_fully_handled"], q["handled"])
 
+    def test_rows_with_a_split_pick_the_cutoff_on_calibration_and_check_it_on_test(self):
+        # Held-out rows from `zils fit train`: the service fit confidence on calibration,
+        # so the cutoff is picked there and only unseen test rows can pass it.
+        rows = self.rows()
+        for i, row in enumerate(rows):
+            row["split"] = "test" if i >= 100 else "calibration"
+
+        def predict(state, asked):
+            i = int(state[1:])
+            wrong = i >= 100 and i % 10 == 0  # confident misses, only on test
+            p = 0.99 if (i % 2 == 0) != wrong else 0.01
+            return {"q": {"noul": p}}
+
+        q = measure(rows, {"q": {"type": "noul"}}, predict, target=0.95)["questions"]["q"]
+        self.assertEqual(q["status"], "check_miss")  # calibration alone would have said ok
+        self.assertEqual(q["accuracy_handled"], 0.9)  # 90 of the 100 test rows
+        self.assertEqual(q["handled"], 1.0)
+
+    def test_split_rows_are_read_from_the_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "held-out.jsonl"
+            log.write_text(
+                json.dumps({"question": "q", "state": "a", "answer": True, "split": "test"})
+                + "\n"
+                + json.dumps({"question": "q", "state": "b", "answer": False})
+                + "\n"
+            )
+            rows = {r["state"]: r for r in read_log(log)}
+            self.assertEqual(rows["a"]["split"], "test")
+            self.assertNotIn("split", rows["b"])
+
     def test_failed_requests_are_reported_not_counted_and_no_threshold_escalates(self):
         def predict(state, asked):
             if state == "s0":
