@@ -1,0 +1,55 @@
+# Copy to .github/workflows/pr-slop-guard.yml
+# Runs in shadow mode by default (writes score to the workflow Job Summary, never auto-closes PRs).
+# Set repository variable ZILS_PR_GUARD_ADD_LABEL=true to add a `needs-triage` label when flagged.
+name: PR Slop Guard (Zils)
+
+on:
+  pull_request_target:
+    types: [opened, ready_for_review]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  screen-external-pr:
+    # Skip draft PRs, bots, and repository maintainers/collaborators
+    if: >-
+      !github.event.pull_request.draft &&
+      !endsWith(github.event.pull_request.user.login, '[bot]') &&
+      github.event.pull_request.author_association != 'OWNER' &&
+      github.event.pull_request.author_association != 'MEMBER' &&
+      github.event.pull_request.author_association != 'COLLABORATOR'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository scripts
+        uses: actions/checkout@v4
+
+      - name: Score PR with Zils custom adapter (fail-open)
+        id: guard
+        env:
+          ZILS_API_KEY: ${{ secrets.ZILS_API_KEY }}
+          ZILS_PR_GUARD_MODEL: ${{ vars.ZILS_PR_GUARD_MODEL }}
+          ZILS_PR_GUARD_THRESHOLD: ${{ vars.ZILS_PR_GUARD_THRESHOLD || '0.5' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          OUT=$(python3 -I path/to/slop_guard.py check \
+            "${{ github.repository }}" "${{ github.event.pull_request.number }}" \
+            --json --fail-open)
+          CODE=$?
+          echo "result=$OUT" >> "$GITHUB_OUTPUT"
+          echo "exit_code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "### Zils PR Slop Guard" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
+          echo "$OUT" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+      - name: Optional label when flagged (opt-in)
+        if: steps.guard.outputs.exit_code == '2' && vars.ZILS_PR_GUARD_ADD_LABEL == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr edit "${{ github.event.pull_request.number }}" \
+            --repo "${{ github.repository }}" \
+            --add-label "needs-triage"
