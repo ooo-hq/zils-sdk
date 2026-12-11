@@ -155,6 +155,9 @@ zils fit run --log zils-training/is-urgent/held-out.jsonl \
   --questions zils-training/is-urgent/held-out-questions.json --model <API model id>
 ```
 
-Call the trained model in that same shape from your code. The threshold this
-run reports needs about 150 held-out rows (about 500 logged decisions) before
-it is more than `too_few_rows`.
+Each held-out row carries its split. The training service tunes the model's
+confidence on the calibration rows, so the run picks the threshold on those and
+checks it on the test rows, the only rows nothing has seen; `handled` and
+`accuracy_handled` come from the test rows. Call the trained model in that same
+shape from your code. The threshold needs about 75 calibration rows (about 500
+logged decisions) before it is more than `too_few_rows`.

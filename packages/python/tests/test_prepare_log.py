@@ -112,15 +112,22 @@ class PrepareLogTests(unittest.TestCase):
         ]
         cases = {split: read_split(out, split) for split in training_data.SPLITS}
         unseen = cases["calibration"] + cases["test"]
-        # Exactly the rows the model never trains on, each as the model is asked it.
+        # Exactly the rows the model never trains on, each as the model is asked it, with
+        # its split: the service fits confidence on calibration, so only test is unseen.
         self.assertEqual(
             sorted(json.dumps(h, sort_keys=True) for h in held),
             sorted(
                 json.dumps(
-                    {"question": "next_action", "state": c["state"], "answer": c["label"]},
+                    {
+                        "question": "next_action",
+                        "state": c["state"],
+                        "answer": c["label"],
+                        "split": split,
+                    },
                     sort_keys=True,
                 )
-                for c in unseen
+                for split in ("calibration", "test")
+                for c in cases[split]
             ),
         )
         trained = {json.dumps(c["state"], sort_keys=True) for c in cases["train"]}

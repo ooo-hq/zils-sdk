@@ -143,6 +143,11 @@ class SkillTests(unittest.TestCase):
             "off switch",
             "ZILS_API_KEY",
             'Never write "no accuracy loss" from agreement alone',
+            "releases/download/v<V>/zils_sdk-<V>-py3-none-any.whl",  # the one Python install
+            "Commit only the change",
+            "Leave out `zils-fit/` and `zils-training/`",
+            "never quote one from memory",
+            "how many test rows checked it",  # only test rows are unseen
         ):
             self.assertIn(rule, swap)
 

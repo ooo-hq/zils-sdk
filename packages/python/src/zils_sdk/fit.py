@@ -99,6 +99,8 @@ def _read_one(path, rows):
                 {"id": hashlib.sha256(key.encode()).hexdigest()[:12], "state": state, "labels": {}},
             )
             row["labels"][question] = answer  # the latest answer wins
+            if "split" in entry:  # held-out rows from `zils fit train`
+                row["split"] = entry["split"]
 
 
 def run_rows(questions, log, *, target, max_rows):
@@ -309,8 +311,12 @@ def _lower_bound(correct, n, z=1.96):
     return (centre - margin) / (1 + z * z / n)
 
 
-def _check_half(row_id):
-    return int(hashlib.sha256(row_id.encode()).hexdigest(), 16) % 2 == 1
+def _check_half(row):
+    # Held-out rows from training: the service fit confidence on calibration, so the
+    # cutoff is picked there and checked on test, the only rows it never saw.
+    if "split" in row:
+        return row["split"] == "test"
+    return int(hashlib.sha256(row["id"].encode()).hexdigest(), 16) % 2 == 1
 
 
 def measure(
@@ -348,13 +354,15 @@ def measure(
     report = {"rows": len(results), "errors": errors, "questions": {}, "answers": raw}
     handled_rows = {}
     for qid, question in questions.items():
-        points, disagreements = [], []
+        points, disagreements, check_ids = [], [], set()
         for row in rows:
             if row["id"] in results and qid in results[row["id"]]:
                 predicted, confidence = results[row["id"]][qid]
                 expected = _label(question, row["labels"][qid])
                 correct = predicted == expected
                 points.append((row["id"], confidence, correct))
+                if _check_half(row):
+                    check_ids.add(row["id"])
                 if not correct:
                     state = (
                         row["state"] if isinstance(row["state"], str) else json.dumps(row["state"])
@@ -368,8 +376,8 @@ def measure(
                             "zils_confidence": round(confidence, 3),
                         }
                     )
-        tune = [p for p in points if not _check_half(p[0])]
-        check = [p for p in points if _check_half(p[0])]
+        tune = [p for p in points if p[0] not in check_ids]
+        check = [p for p in points if p[0] in check_ids]
         threshold = None
         for t in sorted({c for _, c, _ in tune}):
             kept = [ok for _, c, ok in tune if c >= t]
