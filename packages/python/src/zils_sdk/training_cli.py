@@ -156,6 +156,8 @@ def render(result):
         lines.append("Result: " + result["delivery"].replace("_", " "))
     if "workflow" in result:
         lines.append("Workflow: " + result["workflow"].replace("_", " "))
+    if "waiting" in result:
+        lines.append("Waiting: " + result["waiting"])
     if "evaluation" in result:
         lines.append("Evaluation: " + json.dumps(result["evaluation"], allow_nan=False))
     if "model_id" in result:
