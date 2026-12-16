@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.29 — 2026-12-15
+
+- Added `supersession` to the Python and TypeScript SDKs and `async_supersession`
+  to Python. Pass an update and up to 16 individual records to identify which
+  records it replaces, overrides or withdraws. The helper returns the action,
+  target IDs, scope and whether to keep the original records.
+- Blank records are skipped. Target IDs keep their original positions, so
+  `["", "A", "B"]` identifies `B` as `r3`.
+- Added the `examples/pr-slop-guard/` Python CLI and GitHub Action example
+  for screening incoming pull requests.
+
 ## 0.4.28 — 2026-12-10
 
 - `zils guard`: new CLI subcommand group to screen fetched web pages, fetch-like
