@@ -49,7 +49,7 @@ export interface SupersessionResponse {
 
 function validateInputs(request: SupersessionRequest): {
   update: string;
-  records: string[];
+  recordMap: Record<string, string>;
   checkEligibility: boolean;
 } {
   if (typeof request.update !== 'string' || request.update.includes('\0') || !request.update.trim()) {
@@ -63,18 +63,18 @@ function validateInputs(request: SupersessionRequest): {
   if (!Array.isArray(rawRecords)) {
     throw new Error('Supersession records must be an array of strings.');
   }
-  const records: string[] = [];
-  for (const item of rawRecords) {
+  const recordMap: Record<string, string> = {};
+  for (const [index, item] of rawRecords.entries()) {
     if (typeof item !== 'string' || item.includes('\0')) {
       throw new Error('Each supersession record must be a string without NUL bytes.');
     }
     const trimmed = item.trim();
-    if (trimmed) records.push(trimmed);
+    if (trimmed) recordMap[`r${index + 1}`] = trimmed;
   }
-  if (records.length > MAX_SUPERSESSION_RECORDS) {
+  if (Object.keys(recordMap).length > MAX_SUPERSESSION_RECORDS) {
     throw new Error(`Supersession accepts at most ${MAX_SUPERSESSION_RECORDS} records per request.`);
   }
-  return { update: request.update.trim(), records, checkEligibility };
+  return { update: request.update.trim(), recordMap, checkEligibility };
 }
 
 function validateUsage(usage: Usage | undefined): Usage {
@@ -121,7 +121,7 @@ export async function supersession(
   request: SupersessionRequest,
   options?: RequestOptions,
 ): Promise<SupersessionResponse> {
-  const { update, records: list, checkEligibility } = validateInputs(request);
+  const { update, recordMap, checkEligibility } = validateInputs(request);
   const calls: SupersessionCall[] = [];
   let model = '';
 
@@ -191,7 +191,7 @@ export async function supersession(
 
   if (intent === 'ignore') {
     result = { action: 'ignore', targets: [], scope: null, keep_original: true };
-  } else if (list.length === 0) {
+  } else if (Object.keys(recordMap).length === 0) {
     if (intent === 'withdraw') {
       result = { action: 'withdraw', targets: [], scope: null, keep_original: true };
     } else if (intent === 'scoped_override') {
@@ -208,9 +208,6 @@ export async function supersession(
       result = { action: 'new_fact', targets: [], scope: null, keep_original: true };
     }
   } else {
-    const recordMap: Record<string, string> = {};
-    list.forEach((text, i) => { recordMap[`r${i + 1}`] = text; });
-
     const matchQuestions: Record<string, ChoiceQuestion<Record<'same' | 'different' | 'uncertain', string>>> = {};
     for (const [rid, text] of Object.entries(recordMap)) {
       matchQuestions[rid] = choice(

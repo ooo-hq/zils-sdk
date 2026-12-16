@@ -119,6 +119,20 @@ test('duplicate withdrawal returns all matching target IDs', async () => {
   });
 });
 
+test('blank records preserve input positions', async () => {
+  const client = makeFakeClient((idx, state) => {
+    if (idx === 0) return { intent: 'withdraw' };
+    if (idx === 1) {
+      assert.deepEqual(state.existing_records, { r2: 'A', r4: 'B' });
+      return { r2: 'different', r4: 'same' };
+    }
+    if (idx === 2) return { same_attribute: 'same_attribute' };
+    return { scope: 'permanent' };
+  });
+  const out = await supersession(client, { update: 'Forget B.', records: ['', ' A ', ' \t', 'B'] });
+  assert.deepEqual(out.result.targets, ['r4']);
+});
+
 test('ignore short-circuits in one call and omits billable_input_tokens when runtime omits it', async () => {
   const client = makeFakeClient(() => ({ intent: 'ignore' }), { includeBillable: false });
   const out = await supersession(client, {
