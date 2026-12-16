@@ -7,6 +7,17 @@ import { prepareRank, rankAnswers, type RankRequest, type RankResult } from './r
 
 export type { RankRequest, RankResult, RankedItem } from './ranking.js';
 export { record } from './fit.js';
+export {
+  MAX_SUPERSESSION_RECORDS,
+  supersession,
+  type SupersessionAction,
+  type SupersessionCall,
+  type SupersessionChoiceAnswer,
+  type SupersessionRequest,
+  type SupersessionResponse,
+  type SupersessionResult,
+  type SupersessionScope,
+} from './supersession.js';
 
 export {
   noul, choice, score, APIError, APIConnectionError, APITimeoutError,

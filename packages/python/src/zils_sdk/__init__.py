@@ -22,6 +22,18 @@ from typesafe_sdk import (
 from ._ranking import RankedItem
 from .client import AsyncZilsClient, RankResult, SystemOneResponse, Usage, ZilsClient
 from .fit import record
+from .supersession import (
+    MAX_SUPERSESSION_RECORDS,
+    SupersessionAction,
+    SupersessionCall,
+    SupersessionChoiceAnswer,
+    SupersessionResponse,
+    SupersessionResult,
+    SupersessionScope,
+    SupersessionUsage,
+    async_supersession,
+    supersession,
+)
 
 __version__ = "0.4.28"
 __all__ = [
@@ -33,6 +45,7 @@ __all__ = [
     "JSONContent",
     "JSONValue",
     "ListModelsResponse",
+    "MAX_SUPERSESSION_RECORDS",
     "ModelMetadata",
     "Noul",
     "NoulAnswer",
@@ -43,9 +56,18 @@ __all__ = [
     "RetryPolicy",
     "Score",
     "ScoreAnswer",
+    "SupersessionAction",
+    "SupersessionCall",
+    "SupersessionChoiceAnswer",
+    "SupersessionResponse",
+    "SupersessionResult",
+    "SupersessionScope",
+    "SupersessionUsage",
     "SystemOneResponse",
     "Usage",
     "ZilsClient",
     "ZilsError",
+    "async_supersession",
     "record",
+    "supersession",
 ]

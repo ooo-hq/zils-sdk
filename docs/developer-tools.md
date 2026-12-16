@@ -358,6 +358,60 @@ real customer data. Grouped fixtures also cover overlapping sets, balanced
 positions, group-size validation, and both SDKs' agreement with known strengths.
 There is no top-k shortcut, new model training, CLI command, or MCP tool.
 
+## Supersession
+
+`supersession(...)` (and `async_supersession(...)` in Python) compiles an incoming
+update and up to 16 existing atomic records into ordinary Zils System One Choice
+calls and returns `{action, targets, scope, keep_original}`:
+
+```python
+from zils_sdk import ZilsClient, supersession
+
+with ZilsClient() as client:
+    out = supersession(
+        client,
+        update="Just for this Austin trip, book me an aisle seat instead.",
+        records=[
+            "User prefers window seats on flights.",
+            "User prefers vegetarian meals on flights.",
+            "User flies Delta when available.",
+        ],
+    )
+    print(out["result"])
+    print(out["usage"]["billable_input_tokens"])
+```
+
+```ts
+import { ZilsClient, supersession } from '@zils/sdk';
+
+const client = new ZilsClient();
+const out = await supersession(client, {
+  update: 'Just for this Austin trip, book me an aisle seat instead.',
+  records: [
+    'User prefers window seats on flights.',
+    'User prefers vegetarian meals on flights.',
+    'User flies Delta when available.',
+  ],
+});
+console.log(out.result);
+console.log(out.usage.billable_input_tokens);
+```
+
+- `action` is one of `replace`, `override`, `withdraw`, `duplicate`, `new_fact`,
+  `ignore`, or `uncertain`.
+- `targets` lists matched record IDs (`r1`, `r2`, …) in input order, supporting
+  multi-target matches such as duplicate withdrawals.
+- `scope` is `permanent`, `temporary`, `conditional`, or `null` (`None` in Python).
+- `keep_original` is `false` only for permanent `replace` and permanent `withdraw`,
+  and `true` otherwise.
+- Set `check_eligibility=False` (Python) or `checkEligibility: false` (TypeScript)
+  when inputs are already extracted binding facts rather than raw chat messages.
+- Inputs must be atomic records (one fact, preference, or rule per record). Split
+  raw multi-topic chat turns into atomic statements before calling `supersession`.
+- `usage` aggregates `input_tokens` and `output_tokens` across all calls in the
+  compilation. `billable_input_tokens` is summed only when every call reports it;
+  otherwise it remains `None` (Python) or `undefined` (TypeScript).
+
 ## MCP
 
 With Node.js 20+ and Python 3.11+, add the server to your agent in one line;

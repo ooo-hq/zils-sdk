@@ -44,7 +44,7 @@ an MCP server for coding agents.
 [Replace a classifier prompt](#replace-a-classifier-prompt) ·
 [Train your own model](#train-your-own-model) ·
 [Merge models](#merge-models-on-your-machine) ·
-[Rank](#rank-a-short-list) · [Guard](#guard-coding-agents) · [MCP](#use-from-an-agent-mcp) ·
+[Rank](#rank-a-short-list) · [Supersession](#decide-what-an-update-supersedes) · [Guard](#guard-coding-agents) · [MCP](#use-from-an-agent-mcp) ·
 [Install](#install) · [Mining](#mining) · [Development](#development)
 
 ## Where does Zils fit in your code?
@@ -205,6 +205,49 @@ comparing each pair in both orders and fitting relative strengths locally.
 instead: 10 judgments for 10 items rather than 90. Ranking is experimental:
 scores are relative strengths, and accuracy needs task-specific evaluation. See
 the [ranking guide](docs/developer-tools.md#ranking).
+
+## Decide what an update supersedes
+
+`supersession(...)` compiles an incoming update and up to 16 existing atomic
+records (one fact, preference, or rule per record) into System One Choice calls
+and returns `{action, targets, scope, keep_original}`:
+
+```python
+from zils_sdk import ZilsClient, supersession
+
+with ZilsClient() as client:
+    result = supersession(
+        client,
+        update="Just for this Austin trip, book me an aisle seat instead.",
+        records=[
+            "User prefers window seats on flights.",
+            "User prefers vegetarian meals on flights.",
+            "User flies Delta when available.",
+        ],
+    )
+    print(result["result"])
+    # {'action': 'override', 'targets': ['r1'], 'scope': 'temporary', 'keep_original': True}
+```
+
+```ts
+import { ZilsClient, supersession } from '@zils/sdk';
+
+const client = new ZilsClient();
+const result = await supersession(client, {
+  update: 'Just for this Austin trip, book me an aisle seat instead.',
+  records: [
+    'User prefers window seats on flights.',
+    'User prefers vegetarian meals on flights.',
+    'User flies Delta when available.',
+  ],
+});
+console.log(result.result);
+```
+
+Set `check_eligibility=False` (Python) or `checkEligibility: false` (TypeScript)
+when inputs are already extracted binding facts rather than raw chat messages.
+Raw multi-topic transcripts should be split into atomic records before calling
+`supersession`. Try it live at [zils.ai/benchmark/supersession](https://zils.ai/benchmark/supersession).
 
 ## Guard coding agents
 
