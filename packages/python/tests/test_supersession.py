@@ -147,6 +147,25 @@ class SupersessionTests(unittest.TestCase):
             },
         )
 
+    def test_blank_records_preserve_input_positions(self):
+        def handler(idx, state, questions):
+            if idx == 0:
+                return {"intent": "withdraw"}
+            if idx == 1:
+                self.assertEqual(state["existing_records"], {"r2": "A", "r4": "B"})
+                return {"r2": "different", "r4": "same"}
+            if idx == 2:
+                return {"same_attribute": "same_attribute"}
+            return {"scope": "permanent"}
+
+        records = ["", " A ", " \t", "B"]
+        out = supersession(_FakeClient(handler), update="Forget B.", records=records)
+        self.assertEqual(out["result"]["targets"], ["r4"])
+        async_out = asyncio.run(
+            async_supersession(_FakeAsyncClient(handler), update="Forget B.", records=records)
+        )
+        self.assertEqual(async_out["result"], out["result"])
+
     def test_temporary_withdrawal_preserves_original(self):
         def handler(idx, state, questions):
             if idx == 0:

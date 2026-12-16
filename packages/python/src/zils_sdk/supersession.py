@@ -58,25 +58,25 @@ def _validate_inputs(
     update: str,
     records: Sequence[str],
     check_eligibility: bool,
-) -> tuple[str, list[str]]:
+) -> tuple[str, dict[str, str]]:
     if not isinstance(update, str) or "\0" in update or not update.strip():
         raise ValueError("Supersession update must be a nonempty string without NUL bytes.")
     if not isinstance(check_eligibility, bool):
         raise ValueError("check_eligibility must be a boolean.")
     if isinstance(records, (str, bytes)) or not isinstance(records, Sequence):
         raise ValueError("Supersession records must be a sequence of strings.")
-    cleaned: list[str] = []
-    for item in records:
+    record_map: dict[str, str] = {}
+    for position, item in enumerate(records, start=1):
         if not isinstance(item, str) or "\0" in item:
             raise ValueError("Each supersession record must be a string without NUL bytes.")
         stripped = item.strip()
         if stripped:
-            cleaned.append(stripped)
-    if len(cleaned) > MAX_SUPERSESSION_RECORDS:
+            record_map[f"r{position}"] = stripped
+    if len(record_map) > MAX_SUPERSESSION_RECORDS:
         raise ValueError(
             f"Supersession accepts at most {MAX_SUPERSESSION_RECORDS} records per request."
         )
-    return update.strip(), cleaned
+    return update.strip(), record_map
 
 
 def _intent_question(check_eligibility: bool) -> Choice:
@@ -183,7 +183,7 @@ def _verify_question() -> Choice:
 
 def _supersession_flow(
     update: str,
-    records: list[str],
+    record_map: dict[str, str],
     check_eligibility: bool,
 ) -> Generator[
     tuple[dict[str, JSONValue], dict[str, Choice]],
@@ -196,7 +196,7 @@ def _supersession_flow(
     if intent == "ignore":
         return {"action": "ignore", "targets": [], "scope": None, "keep_original": True}
 
-    if not records:
+    if not record_map:
         if intent == "withdraw":
             return {"action": "withdraw", "targets": [], "scope": None, "keep_original": True}
         if intent == "scoped_override":
@@ -218,7 +218,6 @@ def _supersession_flow(
             return {"action": "override", "targets": [], "scope": scope, "keep_original": True}
         return {"action": "new_fact", "targets": [], "scope": None, "keep_original": True}
 
-    record_map: dict[str, str] = {f"r{i + 1}": text for i, text in enumerate(records)}
     match_questions = {rid: _match_question(rid, text) for rid, text in record_map.items()}
     matches = yield {"update": update, "existing_records": record_map}, match_questions
 

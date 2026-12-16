@@ -399,8 +399,9 @@ console.log(out.usage.billable_input_tokens);
 
 - `action` is one of `replace`, `override`, `withdraw`, `duplicate`, `new_fact`,
   `ignore`, or `uncertain`.
-- `targets` lists matched record IDs (`r1`, `r2`, …) in input order, supporting
-  multi-target matches such as duplicate withdrawals.
+- `targets` lists all matched IDs in input order. IDs use the original one-based
+  positions. Blank records are skipped, so `["", "A", "B"]` gives `A` the ID
+  `r2` and `B` the ID `r3`.
 - `scope` is `permanent`, `temporary`, `conditional`, or `null` (`None` in Python).
 - `keep_original` is `false` only for permanent `replace` and permanent `withdraw`,
   and `true` otherwise.
