@@ -358,7 +358,65 @@ real customer data. Grouped fixtures also cover overlapping sets, balanced
 positions, group-size validation, and both SDKs' agreement with known strengths.
 There is no top-k shortcut, new model training, CLI command, or MCP tool.
 
-## Supersession
+## Agent primitives
+
+The SDK ships five compiled agent control-plane helpers built over ordinary Zils
+System One `Choice` calls (`POST /v1/systemone`). Every helper returns
+`{model, result, calls, usage}`, forwards `model` and per-call `RequestOptions`
+(so you can call the shared model zero-shot or route to a domain-trained
+adapter), keeps `billable_input_tokens` distinct from `input_tokens`, and leaves
+automatic retries off. Benchmarks and interactive tracks live at
+[benchmark.zils.ai](https://benchmark.zils.ai).
+
+| Primitive | Python (`zils_sdk`) | TypeScript (`@zils/sdk`) | Use when |
+| --- | --- | --- | --- |
+| **Commit** | `commit` / `async_commit` | `commit` | Gate an exchange or session at write time (`commit` vs `skip`) |
+| **Supersession** | `supersession` / `async_supersession` | `supersession` | Decide how an update changes up to 16 existing atomic records |
+| **Clarify** | `clarify` / `async_clarify` | `clarify` | Gate an ambiguous user reply (`act` vs `ask`, default cutoff `0.80`) |
+| **First Error** | `first_error` / `async_first_error` | `firstError` | Locate the earliest decisive failing step across 2–255 trace steps |
+| **Keep** | `keep` / `async_keep` | `keep` | Select the most informative excerpt(s) across 2–64 chronological blocks |
+
+### Commit
+
+`commit(...)` / `async_commit(...)` scores whether a single exchange
+(`granularity="exchange"`, default) or full session (`granularity="session"`)
+contains durable state worth committing to memory:
+
+```python
+from zils_sdk import ZilsClient, commit
+
+with ZilsClient() as client:
+    out = commit(
+        client,
+        text="From now on, cap outbound flights at $600.",
+        granularity="exchange",
+        typed=False,
+        threshold=0.5,
+    )
+    print(out["result"])
+    # {'action': 'commit', 'probability': ..., 'category': 'commit', 'probabilities': ..., 'threshold': 0.5}
+```
+
+```ts
+import { ZilsClient, commit } from '@zils/sdk';
+
+const client = new ZilsClient();
+const out = await commit(client, {
+  text: 'From now on, cap outbound flights at $600.',
+  granularity: 'exchange',
+  typed: false,
+  threshold: 0.5,
+});
+```
+
+- Set `typed=True` (Python) or `typed: true` (TypeScript) for a 4-way
+  classification (`standing_rule`, `state_update`, `routine_check`,
+  `small_talk`). `result.probability` sums `standing_rule + state_update` and
+  `result.category` preserves the winning class label.
+- `result.action` is `"commit"` when `result.probability >= threshold`, and
+  `"skip"` otherwise.
+
+### Supersession
 
 `supersession(...)` (and `async_supersession(...)` in Python) compiles an incoming
 update and up to 16 existing atomic records into ordinary Zils System One Choice
@@ -412,6 +470,126 @@ console.log(out.usage.billable_input_tokens);
 - `usage` aggregates `input_tokens` and `output_tokens` across all calls in the
   compilation. `billable_input_tokens` is summed only when every call reports it;
   otherwise it remains `None` (Python) or `undefined` (TypeScript).
+
+### Clarify
+
+`clarify(...)` / `async_clarify(...)` gates whether a user's reply clearly
+authorizes an immediate state edit (`"act"`) or whether the agent should hold
+and ask for clarification (`"ask"`):
+
+```python
+from zils_sdk import ZilsClient, clarify
+
+with ZilsClient() as client:
+    out = clarify(
+        client,
+        question="Should I book the 9am nonstop for $340?",
+        reply="How much extra is the flexible fare?",
+        domain="flights",
+        proposed_action="book_flight(9am_nonstop)",
+        threshold=0.8,
+    )
+    print(out["result"]["action"])  # 'ask'
+```
+
+```ts
+import { ZilsClient, clarify } from '@zils/sdk';
+
+const client = new ZilsClient();
+const out = await clarify(client, {
+  question: 'Should I book the 9am nonstop for $340?',
+  reply: 'How much extra is the flexible fare?',
+  domain: 'flights',
+  proposedAction: 'book_flight(9am_nonstop)',
+  threshold: 0.8,
+});
+```
+
+- `threshold` defaults to `0.8`: the helper returns `"act"` only when
+  `probabilities["act"] >= threshold`, and `"ask"` otherwise.
+- `question`, `domain`, and `proposed_action` / `proposedAction` are optional
+  context fields.
+
+### First Error
+
+`first_error(...)` / `async_first_error(...)` (`firstError` in TypeScript)
+pinpoints the earliest decisive failing step across 2–255 trace steps in one
+Choice call:
+
+```python
+from zils_sdk import ZilsClient, first_error
+
+with ZilsClient() as client:
+    out = first_error(
+        client,
+        task="Compute total Q4 revenue.",
+        steps=[
+            {"agent": "Planner", "content": "Query quarterly revenue table"},
+            {"agent": "SQL", "content": "SELECT SUM(cost) FROM invoices"},
+            {"agent": "Reporter", "content": "Reported $1.8M as Q4 revenue"},
+        ],
+        expected_answer="$4.2M",
+    )
+    print(out["result"]["step"], out["result"]["agent"])
+```
+
+```ts
+import { ZilsClient, firstError } from '@zils/sdk';
+
+const client = new ZilsClient();
+const out = await firstError(client, {
+  task: 'Compute total Q4 revenue.',
+  steps: [
+    { agent: 'Planner', content: 'Query quarterly revenue table' },
+    { agent: 'SQL', content: 'SELECT SUM(cost) FROM invoices' },
+    { agent: 'Reporter', content: 'Reported $1.8M as Q4 revenue' },
+  ],
+  expectedAnswer: '$4.2M',
+});
+```
+
+- Each step may be a plain string or `{agent?, content}` (`{"agent": ..., "content": ...}` in Python).
+- `max_step_chars` / `maxStepChars` defaults to `400` (head + tail truncation).
+- `top_k` / `topK` defaults to `min(3, len(steps))`. Equal probabilities break
+  ties toward the earliest step index.
+
+### Keep
+
+`keep(...)` / `async_keep(...)` ranks 2–64 chronological excerpts or tool-output
+blocks against a goal in one Choice call and returns the top `top_k` / `topK`
+indices (default `1`):
+
+```python
+from zils_sdk import ZilsClient, keep
+
+with ZilsClient() as client:
+    out = keep(
+        client,
+        goal="What is the current shipping address?",
+        items=[
+            "Old address: 100 Oak St",
+            "Updated address: 200 Pine Ave",
+            "Package weight: 2 lbs",
+        ],
+        top_k=1,
+    )
+    print(out["result"]["selected"])  # [1]
+```
+
+```ts
+import { ZilsClient, keep } from '@zils/sdk';
+
+const client = new ZilsClient();
+const out = await keep(client, {
+  goal: 'What is the current shipping address?',
+  items: ['Old address: 100 Oak St', 'Updated address: 200 Pine Ave', 'Package weight: 2 lbs'],
+  topK: 1,
+});
+```
+
+- `result.selected` holds the top `top_k` / `topK` zero-based indices;
+  `result.ranked` holds all items ordered highest probability first (ties keep
+  input order).
 
 ## MCP
 
