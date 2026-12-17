@@ -18,6 +18,32 @@ export {
   type SupersessionResult,
   type SupersessionScope,
 } from './supersession.js';
+export {
+  MAX_FIRST_ERROR_STEPS,
+  MAX_KEEP_ITEMS,
+  clarify,
+  commit,
+  firstError,
+  keep,
+  type ClarifyAction,
+  type ClarifyRequest,
+  type ClarifyResponse,
+  type ClarifyResult,
+  type CommitAction,
+  type CommitGranularity,
+  type CommitRequest,
+  type CommitResponse,
+  type CommitResult,
+  type FirstErrorCandidate,
+  type FirstErrorRequest,
+  type FirstErrorResponse,
+  type FirstErrorResult,
+  type FirstErrorStepInput,
+  type KeepRankedItem,
+  type KeepRequest,
+  type KeepResponse,
+  type KeepResult,
+} from './primitives.js';
 
 export {
   noul, choice, score, APIError, APIConnectionError, APITimeoutError,

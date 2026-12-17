@@ -75,4 +75,24 @@ Evaluate ranking on your own task before relying on the order. Use ordinary code
 for arithmetic, unit conversion, and purely numeric sorting; the model can make
 incorrect comparisons, and fitting strengths does not correct that evidence.
 
+## Agent primitives
+
+Compiled helpers over System One `Choice` calls:
+
+- `commit` — write-time memory gate (`commit` vs `skip`)
+- `supersession` — classify updates against up to 16 atomic records
+- `clarify` — act-vs-ask safety gate (`act` vs `ask`, default cutoff `0.80`)
+- `firstError` — single-pass root-cause step localization (2–255 steps)
+- `keep` — single-pass selective retention (2–64 chronological excerpts)
+
+```ts
+import { ZilsClient, clarify, commit, firstError, keep, supersession } from '@zils/sdk';
+
+const client = new ZilsClient();
+const gate = await commit(client, { text: 'From now on, cap outbound flights at $600.' });
+const safe = await clarify(client, { question: 'Book the 9am nonstop?', reply: 'What does it cost?' });
+const root = await firstError(client, { task: 'Find Q4 revenue', steps: ['Query table', 'Summed cost instead of revenue'] });
+const kept = await keep(client, { goal: 'Current address', items: ['Old: 100 Oak St', 'New: 200 Pine Ave'] });
+```
+
 [Complete guide](https://github.com/ooo-hq/zils-sdk/blob/main/docs/developer-tools.md).
