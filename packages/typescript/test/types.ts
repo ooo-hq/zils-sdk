@@ -1,4 +1,20 @@
-import { ZilsClient, noul, choice, score, supersession, type RankResult, type SupersessionResponse } from '../src';
+import {
+  ZilsClient,
+  noul,
+  choice,
+  score,
+  supersession,
+  commit,
+  clarify,
+  firstError,
+  keep,
+  type RankResult,
+  type SupersessionResponse,
+  type CommitResponse,
+  type ClarifyResponse,
+  type FirstErrorResponse,
+  type KeepResponse,
+} from '../src';
 
 async function typed(client: ZilsClient) {
   const result = await client.systemOne({
@@ -41,6 +57,36 @@ async function typed(client: ZilsClient) {
   supersession(client, { records: ['A'] });
   // @ts-expect-error checkEligibility must be boolean.
   supersession(client, { update: 'A', checkEligibility: 'yes' });
-  return { probability, label, billable, index, relativeStrength, grouped, supAction, supTargets, supScope, keepOriginal, supBillable };
+
+  const com: CommitResponse = await commit(client, { text: 'Cap flights at $600.', granularity: 'exchange', typed: true });
+  const comAction: 'commit' | 'skip' = com.result.action;
+  const comProb: number = com.result.probability;
+  // @ts-expect-error Commit granularity must be exchange or session.
+  commit(client, { text: 'A', granularity: 'turn' });
+
+  const cla: ClarifyResponse = await clarify(client, { reply: 'Yes, go ahead.', question: 'Book now?' });
+  const claAction: 'act' | 'ask' = cla.result.action;
+  // @ts-expect-error Clarify requires reply text.
+  clarify(client, { question: 'Book now?' });
+
+  const fe: FirstErrorResponse = await firstError(client, {
+    task: 'Compute total',
+    steps: ['Read file', { agent: 'SQL', content: 'Bad query' }],
+  });
+  const feStep: number = fe.result.step;
+  const feAgent: string | null = fe.result.agent;
+  // @ts-expect-error FirstError steps must be strings or step objects.
+  firstError(client, { task: 'Compute total', steps: [123, 'b'] });
+
+  const kp: KeepResponse = await keep(client, { goal: 'Current address', items: ['Old', 'New'], topK: 1 });
+  const kpSelected: number[] = kp.result.selected;
+  // @ts-expect-error Keep requires a goal string.
+  keep(client, { items: ['Old', 'New'] });
+
+  return {
+    probability, label, billable, index, relativeStrength, grouped,
+    supAction, supTargets, supScope, keepOriginal, supBillable,
+    comAction, comProb, claAction, feStep, feAgent, kpSelected,
+  };
 }
 void typed;

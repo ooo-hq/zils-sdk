@@ -69,6 +69,28 @@ Evaluate ranking on your own task before relying on the order. Use ordinary code
 for arithmetic, unit conversion, and purely numeric sorting; the model can make
 incorrect comparisons, and fitting strengths does not correct that evidence.
 
+## Agent primitives
+
+Compiled helpers over System One `Choice` calls (sync and `async_*` variants):
+
+- `commit` / `async_commit` — write-time memory gate (`commit` vs `skip`)
+- `supersession` / `async_supersession` — classify updates against up to 16 atomic records
+- `clarify` / `async_clarify` — act-vs-ask safety gate (`act` vs `ask`, default cutoff `0.80`)
+- `first_error` / `async_first_error` — single-pass root-cause step localization (2–255 steps)
+- `keep` / `async_keep` — single-pass selective retention (2–64 chronological excerpts)
+
+```python
+from zils_sdk import ZilsClient, clarify, commit, first_error, keep, supersession
+
+with ZilsClient() as client:
+    gate = commit(client, text="From now on, cap outbound flights at $600.")
+    safe = clarify(client, question="Book the 9am nonstop?", reply="What does it cost?")
+    root = first_error(
+        client, task="Find Q4 revenue", steps=["Query table", "Summed cost instead of revenue"]
+    )
+    kept = keep(client, goal="Current address", items=["Old: 100 Oak St", "New: 200 Pine Ave"])
+```
+
 [Complete guide](https://github.com/ooo-hq/zils-sdk/blob/main/docs/developer-tools.md).
 
 For browser account sign-in use `zils login`. For z3-mini text training (H2O and JevK5 only for older results), see the

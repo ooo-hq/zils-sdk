@@ -44,7 +44,7 @@ an MCP server for coding agents.
 [Replace a classifier prompt](#replace-a-classifier-prompt) ·
 [Train your own model](#train-your-own-model) ·
 [Merge models](#merge-models-on-your-machine) ·
-[Rank](#rank-a-short-list) · [Supersession](#decide-what-an-update-supersedes) · [Guard](#guard-coding-agents) · [MCP](#use-from-an-agent-mcp) ·
+[Rank](#rank-a-short-list) · [Agent primitives](#agent-primitives) · [Guard](#guard-coding-agents) · [MCP](#use-from-an-agent-mcp) ·
 [Install](#install) · [Mining](#mining) · [Development](#development)
 
 ## Where does Zils fit in your code?
@@ -206,48 +206,89 @@ instead: 10 judgments for 10 items rather than 90. Ranking is experimental:
 scores are relative strengths, and accuracy needs task-specific evaluation. See
 the [ranking guide](docs/developer-tools.md#ranking).
 
-## Decide what an update supersedes
+## Agent primitives
 
-`supersession(...)` compiles an incoming update and up to 16 existing atomic
-records (one fact, preference, or rule per record) into System One Choice calls
-and returns `{action, targets, scope, keep_original}`:
+Compiled helpers over System One `Choice` calls for common agent control-plane gates
+(all results return `{model, result, calls, usage}` and preserve `billable_input_tokens`;
+benchmarks at [benchmark.zils.ai](https://benchmark.zils.ai)):
+
+- **`commit` / `async_commit`** — write-time memory gate (`commit` vs `skip`, binary or typed 4-way)
+- **`supersession` / `async_supersession`** — classify an update against up to 16 atomic records (`replace`, `override`, `withdraw`, `duplicate`, `new_fact`, `ignore`, `uncertain`)
+- **`clarify` / `async_clarify`** — act-vs-ask safety gate (`act` vs `ask`, default cutoff `0.80`) before mutating state
+- **`first_error` / `async_first_error` (`firstError` in TS)** — single-pass root-cause step localization across 2–255 trace steps
+- **`keep` / `async_keep`** — single-pass selective retention across 2–64 chronological excerpts
 
 ```python
-from zils_sdk import ZilsClient, supersession
+from zils_sdk import ZilsClient, clarify, commit, first_error, keep, supersession
 
 with ZilsClient() as client:
-    result = supersession(
+    gate = commit(client, text="From now on, cap outbound flights at $600.")
+    # {'action': 'commit', 'probability': ..., 'category': 'commit', ...}
+
+    sup = supersession(
         client,
         update="Just for this Austin trip, book me an aisle seat instead.",
         records=[
             "User prefers window seats on flights.",
             "User prefers vegetarian meals on flights.",
-            "User flies Delta when available.",
         ],
     )
-    print(result["result"])
     # {'action': 'override', 'targets': ['r1'], 'scope': 'temporary', 'keep_original': True}
+
+    safe = clarify(
+        client,
+        question="Book the 9am nonstop for $340?",
+        reply="How much extra is the flexible fare?",
+    )
+    # {'action': 'ask', 'confidence': ..., 'threshold': 0.8, ...}
+
+    root = first_error(
+        client,
+        task="Find Q4 revenue",
+        steps=[
+            {"agent": "Planner", "content": "Query quarterly revenue table"},
+            {"agent": "SQL", "content": "SELECT SUM(cost) FROM invoices"},
+        ],
+    )
+    # {'step': 1, 'agent': 'SQL', 'confidence': ..., 'top_steps': [...]}
+
+    kept = keep(
+        client,
+        goal="What is the current shipping address?",
+        items=["Old: 100 Oak St", "Updated: 200 Pine Ave"],
+    )
+    # {'selected': [1], 'ranked': [...]}
 ```
 
 ```ts
-import { ZilsClient, supersession } from '@zils/sdk';
+import { ZilsClient, clarify, commit, firstError, keep, supersession } from '@zils/sdk';
 
 const client = new ZilsClient();
-const result = await supersession(client, {
+const gate = await commit(client, { text: 'From now on, cap outbound flights at $600.' });
+const sup = await supersession(client, {
   update: 'Just for this Austin trip, book me an aisle seat instead.',
-  records: [
-    'User prefers window seats on flights.',
-    'User prefers vegetarian meals on flights.',
-    'User flies Delta when available.',
+  records: ['User prefers window seats on flights.', 'User prefers vegetarian meals on flights.'],
+});
+const safe = await clarify(client, {
+  question: 'Book the 9am nonstop for $340?',
+  reply: 'How much extra is the flexible fare?',
+});
+const root = await firstError(client, {
+  task: 'Find Q4 revenue',
+  steps: [
+    { agent: 'Planner', content: 'Query quarterly revenue table' },
+    { agent: 'SQL', content: 'SELECT SUM(cost) FROM invoices' },
   ],
 });
-console.log(result.result);
+const kept = await keep(client, {
+  goal: 'What is the current shipping address?',
+  items: ['Old: 100 Oak St', 'Updated: 200 Pine Ave'],
+});
 ```
 
-Set `check_eligibility=False` (Python) or `checkEligibility: false` (TypeScript)
-when inputs are already extracted binding facts rather than raw chat messages.
-Raw multi-topic transcripts should be split into atomic records before calling
-`supersession`. Try it live at [zils.ai/benchmark/supersession](https://zils.ai/benchmark/supersession).
+Pass `model="your-adapter"` to route any primitive through a domain-trained adapter.
+For `supersession`, set `check_eligibility=False` (Python) or `checkEligibility: false`
+(TypeScript) when inputs are already extracted binding facts rather than raw chat messages.
 
 ## Guard coding agents
 
