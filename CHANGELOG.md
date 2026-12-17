@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.30 — 2026-12-17
+
+- Added four compiled agent control-plane primitives alongside `supersession` in
+  the Python (`zils_sdk`) and TypeScript (`@zils/sdk`) SDKs:
+  - `commit` / `async_commit`: write-time memory gate (`commit` vs `skip`,
+    `exchange` or `session`, binary or 4-way `typed` classification).
+  - `clarify` / `async_clarify`: act-vs-ask safety gate (`act` vs `ask`,
+    default threshold `0.80`) before mutating state.
+  - `first_error` / `async_first_error` (`firstError` in TypeScript):
+    single-pass root-cause step localization across 2–255 trace steps.
+  - `keep` / `async_keep`: single-pass selective retention across 2–64
+    chronological excerpts.
+- Documented all five primitives in the READMEs and `docs/developer-tools.md`.
+
 ## 0.4.29 — 2026-12-15
 
 - Added `supersession` to the Python and TypeScript SDKs and `async_supersession`
