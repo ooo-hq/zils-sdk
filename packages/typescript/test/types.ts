@@ -10,6 +10,9 @@ import {
   keep,
   approve,
   verify,
+  APPROVE_MODEL,
+  VERIFY_MODEL,
+  COMMIT_MODEL,
   type RankResult,
   type SupersessionResponse,
   type CommitResponse,
@@ -105,11 +108,13 @@ async function typed(client: ZilsClient) {
   // @ts-expect-error Verify requires evidence.
   verify(client, { claim: 'Q4 revenue was $4.2M.' });
 
+  const defaultModels: string[] = [APPROVE_MODEL, VERIFY_MODEL, COMMIT_MODEL, client.defaultModel];
+
   return {
     probability, label, billable, index, relativeStrength, grouped,
     supAction, supTargets, supScope, keepOriginal, supBillable,
     comAction, comProb, claAction, feStep, feAgent, kpSelected,
-    appAction, verVerdict,
+    appAction, verVerdict, defaultModels,
   };
 }
 void typed;

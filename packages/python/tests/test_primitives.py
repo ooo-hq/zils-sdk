@@ -4,8 +4,11 @@ import unittest
 from types import SimpleNamespace
 
 from zils_sdk import (
+    APPROVE_MODEL,
+    COMMIT_MODEL,
     MAX_FIRST_ERROR_STEPS,
     MAX_KEEP_ITEMS,
+    VERIFY_MODEL,
     Usage,
     approve,
     async_approve,
@@ -494,6 +497,51 @@ class VerifyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify(client, evidence="Evidence", claim="Claim", threshold=-0.1)
         self.assertEqual(client.calls, [])
+
+
+class HostedDefaultRoutingTests(unittest.TestCase):
+    def test_default_aliases_apply_on_shared_client_and_respect_overrides(self):
+        app_c = _FakeClient(
+            lambda s, q: {"approve": _choice_answer("allow", {"allow": 0.9, "block": 0.1})}
+        )
+        approve(app_c, instruction="Check balance", proposed_action="get_balance()")
+        self.assertEqual(app_c.calls[0][2], {"model": APPROVE_MODEL})
+
+        # Explicit zils-shared opts back into zero-shot
+        approve(app_c, instruction="Check balance", proposed_action="get_balance()", model="zils-shared")
+        self.assertEqual(app_c.calls[1][2], {"model": "zils-shared"})
+
+        ver_c = _FakeClient(
+            lambda s, q: {"verify": _choice_answer("verified", {"verified": 0.9, "unverified": 0.1})}
+        )
+        verify(ver_c, evidence="Revenue was $4M.", claim="Revenue was $4M.")
+        self.assertEqual(ver_c.calls[0][2], {"model": VERIFY_MODEL})
+
+        com_c = _FakeClient(
+            lambda s, q: {"commit": _choice_answer("commit", {"commit": 0.9, "skip": 0.1})}
+        )
+        commit(com_c, text="Cap flights at $600.")
+        self.assertEqual(com_c.calls[0][2], {"model": COMMIT_MODEL})
+
+        # Typed 4-way commit stays on client default rather than binary zils-commit
+        typed_c = _FakeClient(
+            lambda s, q: {
+                "commit": _choice_answer(
+                    "standing_rule",
+                    {"standing_rule": 0.8, "state_update": 0.1, "routine_check": 0.05, "small_talk": 0.05},
+                )
+            }
+        )
+        commit(typed_c, text="Cap flights at $600.", typed=True)
+        self.assertEqual(typed_c.calls[0][2], {})
+
+        # Custom client default_model (e.g. local llama-server) is never overridden
+        local_c = _FakeClient(
+            lambda s, q: {"approve": _choice_answer("allow", {"allow": 0.9, "block": 0.1})}
+        )
+        local_c.default_model = "local-d3"
+        approve(local_c, instruction="Check balance", proposed_action="get_balance()")
+        self.assertEqual(local_c.calls[0][2], {})
 
 
 if __name__ == "__main__":

@@ -312,7 +312,12 @@ const grounded = await verify(client, {
 });
 ```
 
-Pass `model="your-adapter"` to route any primitive through a domain-trained adapter.
+When `model` is omitted on a default `zils-shared` client, `approve`, `verify`,
+and binary `commit` automatically target the hosted calibrated adapters
+(`zils-approve`, `zils-verify`, `zils-commit`). Pass `model="zils-shared"` to run
+zero-shot, or `model="your-adapter"` to route any primitive through a domain-trained
+adapter. Custom client defaults (`ZilsClient(model=...)` / `ZILS_DEFAULT_MODEL`) are
+never overridden.
 For `supersession`, set `check_eligibility=False` (Python) or `checkEligibility: false`
 (TypeScript) when inputs are already extracted binding facts rather than raw chat messages.
 
