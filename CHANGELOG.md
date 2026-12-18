@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.31 — 2026-12-18
+
+- Added Wave 2 Zils Primitives (`approve` and `verify`) to the Python (`zils_sdk`)
+  and TypeScript (`@zils/sdk`) SDKs:
+  - `approve` / `async_approve`: pre-execution tool/action authorization gate
+    (`allow` vs `block`, optional `history`, default threshold `0.50`).
+  - `verify` / `async_verify`: groundedness check of an output claim against
+    source evidence (`verified` vs `unverified`, optional `query`, default
+    threshold `0.50`).
+- Updated READMEs and `docs/developer-tools.md` to document all seven Zils Primitives.
+
 ## 0.4.30 — 2026-12-17
 
 - Added four compiled agent control-plane primitives alongside `supersession` in

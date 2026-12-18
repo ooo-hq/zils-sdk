@@ -21,10 +21,16 @@ export {
 export {
   MAX_FIRST_ERROR_STEPS,
   MAX_KEEP_ITEMS,
+  approve,
   clarify,
   commit,
   firstError,
   keep,
+  verify,
+  type ApproveAction,
+  type ApproveRequest,
+  type ApproveResponse,
+  type ApproveResult,
   type ClarifyAction,
   type ClarifyRequest,
   type ClarifyResponse,
@@ -43,6 +49,10 @@ export {
   type KeepRequest,
   type KeepResponse,
   type KeepResult,
+  type VerifyRequest,
+  type VerifyResponse,
+  type VerifyResult,
+  type VerifyVerdict,
 } from './primitives.js';
 
 export {

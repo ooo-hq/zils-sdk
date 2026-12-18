@@ -8,12 +8,16 @@ import {
   clarify,
   firstError,
   keep,
+  approve,
+  verify,
   type RankResult,
   type SupersessionResponse,
   type CommitResponse,
   type ClarifyResponse,
   type FirstErrorResponse,
   type KeepResponse,
+  type ApproveResponse,
+  type VerifyResponse,
 } from '../src';
 
 async function typed(client: ZilsClient) {
@@ -83,10 +87,29 @@ async function typed(client: ZilsClient) {
   // @ts-expect-error Keep requires a goal string.
   keep(client, { items: ['Old', 'New'] });
 
+  const app: ApproveResponse = await approve(client, {
+    instruction: 'Summarize inbox',
+    proposedAction: 'list_messages()',
+    history: 'Opened inbox',
+  });
+  const appAction: 'allow' | 'block' = app.result.action;
+  // @ts-expect-error Approve requires proposedAction.
+  approve(client, { instruction: 'Summarize inbox' });
+
+  const ver: VerifyResponse = await verify(client, {
+    evidence: 'Q4 revenue was $4.2M.',
+    claim: 'Q4 revenue was $4.2M.',
+    query: 'What was Q4 revenue?',
+  });
+  const verVerdict: 'verified' | 'unverified' = ver.result.verdict;
+  // @ts-expect-error Verify requires evidence.
+  verify(client, { claim: 'Q4 revenue was $4.2M.' });
+
   return {
     probability, label, billable, index, relativeStrength, grouped,
     supAction, supTargets, supScope, keepOriginal, supBillable,
     comAction, comProb, claAction, feStep, feAgent, kpSelected,
+    appAction, verVerdict,
   };
 }
 void typed;
