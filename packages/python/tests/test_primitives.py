@@ -508,11 +508,15 @@ class HostedDefaultRoutingTests(unittest.TestCase):
         self.assertEqual(app_c.calls[0][2], {"model": APPROVE_MODEL})
 
         # Explicit zils-shared opts back into zero-shot
-        approve(app_c, instruction="Check balance", proposed_action="get_balance()", model="zils-shared")
+        approve(
+            app_c, instruction="Check balance", proposed_action="get_balance()", model="zils-shared"
+        )
         self.assertEqual(app_c.calls[1][2], {"model": "zils-shared"})
 
         ver_c = _FakeClient(
-            lambda s, q: {"verify": _choice_answer("verified", {"verified": 0.9, "unverified": 0.1})}
+            lambda s, q: {
+                "verify": _choice_answer("verified", {"verified": 0.9, "unverified": 0.1})
+            }
         )
         verify(ver_c, evidence="Revenue was $4M.", claim="Revenue was $4M.")
         self.assertEqual(ver_c.calls[0][2], {"model": VERIFY_MODEL})
@@ -528,7 +532,12 @@ class HostedDefaultRoutingTests(unittest.TestCase):
             lambda s, q: {
                 "commit": _choice_answer(
                     "standing_rule",
-                    {"standing_rule": 0.8, "state_update": 0.1, "routine_check": 0.05, "small_talk": 0.05},
+                    {
+                        "standing_rule": 0.8,
+                        "state_update": 0.1,
+                        "routine_check": 0.05,
+                        "small_talk": 0.05,
+                    },
                 )
             }
         )
