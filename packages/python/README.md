@@ -69,7 +69,7 @@ Evaluate ranking on your own task before relying on the order. Use ordinary code
 for arithmetic, unit conversion, and purely numeric sorting; the model can make
 incorrect comparisons, and fitting strengths does not correct that evidence.
 
-## Agent primitives
+## Zils Primitives
 
 Compiled helpers over System One `Choice` calls (sync and `async_*` variants):
 

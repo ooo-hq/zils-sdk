@@ -358,9 +358,9 @@ real customer data. Grouped fixtures also cover overlapping sets, balanced
 positions, group-size validation, and both SDKs' agreement with known strengths.
 There is no top-k shortcut, new model training, CLI command, or MCP tool.
 
-## Agent primitives
+## Zils Primitives
 
-The SDK ships five compiled agent control-plane helpers built over ordinary Zils
+**Zils Primitives** are five compiled agent control-plane helpers built over ordinary Zils
 System One `Choice` calls (`POST /v1/systemone`). Every helper returns
 `{model, result, calls, usage}`, forwards `model` and per-call `RequestOptions`
 (so you can call the shared model zero-shot or route to a domain-trained

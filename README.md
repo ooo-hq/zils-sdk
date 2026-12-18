@@ -44,7 +44,7 @@ an MCP server for coding agents.
 [Replace a classifier prompt](#replace-a-classifier-prompt) ·
 [Train your own model](#train-your-own-model) ·
 [Merge models](#merge-models-on-your-machine) ·
-[Rank](#rank-a-short-list) · [Agent primitives](#agent-primitives) · [Guard](#guard-coding-agents) · [MCP](#use-from-an-agent-mcp) ·
+[Rank](#rank-a-short-list) · [Zils Primitives](#zils-primitives) · [Guard](#guard-coding-agents) · [MCP](#use-from-an-agent-mcp) ·
 [Install](#install) · [Mining](#mining) · [Development](#development)
 
 ## Where does Zils fit in your code?
@@ -206,7 +206,7 @@ instead: 10 judgments for 10 items rather than 90. Ranking is experimental:
 scores are relative strengths, and accuracy needs task-specific evaluation. See
 the [ranking guide](docs/developer-tools.md#ranking).
 
-## Agent primitives
+## Zils Primitives
 
 Compiled helpers over System One `Choice` calls for common agent control-plane gates
 (all results return `{model, result, calls, usage}` and preserve `billable_input_tokens`;
