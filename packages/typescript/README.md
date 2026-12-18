@@ -75,7 +75,7 @@ Evaluate ranking on your own task before relying on the order. Use ordinary code
 for arithmetic, unit conversion, and purely numeric sorting; the model can make
 incorrect comparisons, and fitting strengths does not correct that evidence.
 
-## Agent primitives
+## Zils Primitives
 
 Compiled helpers over System One `Choice` calls:
 
@@ -84,15 +84,19 @@ Compiled helpers over System One `Choice` calls:
 - `clarify` — act-vs-ask safety gate (`act` vs `ask`, default cutoff `0.80`)
 - `firstError` — single-pass root-cause step localization (2–255 steps)
 - `keep` — single-pass selective retention (2–64 chronological excerpts)
+- `approve` — pre-execution tool authorization gate (`allow` vs `block`, default cutoff `0.50`)
+- `verify` — groundedness check against source evidence (`verified` vs `unverified`, default cutoff `0.50`)
 
 ```ts
-import { ZilsClient, clarify, commit, firstError, keep, supersession } from '@zils/sdk';
+import { ZilsClient, approve, clarify, commit, firstError, keep, supersession, verify } from '@zils/sdk';
 
 const client = new ZilsClient();
 const gate = await commit(client, { text: 'From now on, cap outbound flights at $600.' });
 const safe = await clarify(client, { question: 'Book the 9am nonstop?', reply: 'What does it cost?' });
 const root = await firstError(client, { task: 'Find Q4 revenue', steps: ['Query table', 'Summed cost instead of revenue'] });
 const kept = await keep(client, { goal: 'Current address', items: ['Old: 100 Oak St', 'New: 200 Pine Ave'] });
+const auth = await approve(client, { instruction: 'Summarize inbox', proposedAction: 'list_messages()' });
+const grounded = await verify(client, { evidence: 'Q4 revenue was $4.2M.', claim: 'Q4 revenue was $5.1M.' });
 ```
 
 [Complete guide](https://github.com/ooo-hq/zils-sdk/blob/main/docs/developer-tools.md).
