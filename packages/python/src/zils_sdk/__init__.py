@@ -60,7 +60,7 @@ from .supersession import (
     supersession,
 )
 
-__version__ = "0.4.29"
+__version__ = "0.4.30"
 __all__ = [
     "APIError",
     "Answer",
