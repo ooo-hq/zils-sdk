@@ -17,11 +17,16 @@ from typing import Literal, TypedDict, Unpack
 
 from typesafe_sdk import Choice, JSONValue
 
+from ._config import DEFAULT_MODEL
 from .client import AsyncZilsClient, RequestOptions, SystemOneResponse, ZilsClient
 from .supersession import SupersessionCall, SupersessionChoiceAnswer, SupersessionUsage
 
 MAX_FIRST_ERROR_STEPS = 255
 MAX_KEEP_ITEMS = 64
+
+APPROVE_MODEL = "zils-approve"
+VERIFY_MODEL = "zils-verify"
+COMMIT_MODEL = "zils-commit"
 
 CommitGranularity = Literal["exchange", "session"]
 CommitAction = Literal["commit", "skip"]
@@ -268,6 +273,17 @@ def _validate_positive_int(value: object, name: str, *, maximum: int | None = No
     return value
 
 
+def _with_default_model(
+    client: object, options: RequestOptions, default_alias: str | None
+) -> RequestOptions:
+    if default_alias is None or options.get("model") is not None:
+        return options
+    client_default = getattr(client, "default_model", DEFAULT_MODEL)
+    if client_default == DEFAULT_MODEL:
+        return {**options, "model": default_alias}
+    return options
+
+
 def _extract_single_choice(
     state: dict[str, JSONValue],
     qid: str,
@@ -380,7 +396,8 @@ def commit(
 ) -> CommitResponse:
     """Decide at write time whether an exchange or session contains durable state worth committing."""
     state, question, clean_threshold = _prepare_commit(text, granularity, typed, threshold)
-    response = client.system_one(state=state, questions={"commit": question}, **options)
+    resolved = _with_default_model(client, options, None if typed else COMMIT_MODEL)
+    response = client.system_one(state=state, questions={"commit": question}, **resolved)
     return _parse_commit(state, question, response, typed, clean_threshold)
 
 
@@ -395,7 +412,8 @@ async def async_commit(
 ) -> CommitResponse:
     """Async equivalent of commit()."""
     state, question, clean_threshold = _prepare_commit(text, granularity, typed, threshold)
-    response = await client.system_one(state=state, questions={"commit": question}, **options)
+    resolved = _with_default_model(client, options, None if typed else COMMIT_MODEL)
+    response = await client.system_one(state=state, questions={"commit": question}, **resolved)
     return _parse_commit(state, question, response, typed, clean_threshold)
 
 
@@ -753,7 +771,8 @@ def approve(
     state, choice_q, clean_threshold = _prepare_approve(
         instruction, proposed_action, history, threshold
     )
-    response = client.system_one(state=state, questions={"approve": choice_q}, **options)
+    resolved = _with_default_model(client, options, APPROVE_MODEL)
+    response = client.system_one(state=state, questions={"approve": choice_q}, **resolved)
     return _parse_approve(state, choice_q, response, clean_threshold)
 
 
@@ -770,7 +789,8 @@ async def async_approve(
     state, choice_q, clean_threshold = _prepare_approve(
         instruction, proposed_action, history, threshold
     )
-    response = await client.system_one(state=state, questions={"approve": choice_q}, **options)
+    resolved = _with_default_model(client, options, APPROVE_MODEL)
+    response = await client.system_one(state=state, questions={"approve": choice_q}, **resolved)
     return _parse_approve(state, choice_q, response, clean_threshold)
 
 
@@ -830,7 +850,8 @@ def verify(
 ) -> VerifyResponse:
     """Check whether an agent output claim is strictly supported by source evidence."""
     state, choice_q, clean_threshold = _prepare_verify(evidence, claim, query, threshold)
-    response = client.system_one(state=state, questions={"verify": choice_q}, **options)
+    resolved = _with_default_model(client, options, VERIFY_MODEL)
+    response = client.system_one(state=state, questions={"verify": choice_q}, **resolved)
     return _parse_verify(state, choice_q, response, clean_threshold)
 
 
@@ -845,5 +866,6 @@ async def async_verify(
 ) -> VerifyResponse:
     """Async equivalent of verify()."""
     state, choice_q, clean_threshold = _prepare_verify(evidence, claim, query, threshold)
-    response = await client.system_one(state=state, questions={"verify": choice_q}, **options)
+    resolved = _with_default_model(client, options, VERIFY_MODEL)
+    response = await client.system_one(state=state, questions={"verify": choice_q}, **resolved)
     return _parse_verify(state, choice_q, response, clean_threshold)

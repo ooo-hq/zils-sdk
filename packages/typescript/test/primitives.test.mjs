@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  APPROVE_MODEL,
+  COMMIT_MODEL,
   MAX_FIRST_ERROR_STEPS,
   MAX_KEEP_ITEMS,
+  VERIFY_MODEL,
   approve,
   clarify,
   commit,
@@ -315,4 +318,51 @@ test('primitives reject invalid inputs and malformed responses cleanly', async (
     { usage: { input_tokens: -1, output_tokens: 1 } },
   );
   await assert.rejects(() => keep(badUsage, { goal: 'g', items: ['a', 'b'] }), /invalid usage/);
+});
+
+test('hosted primitive defaults apply on zils-shared clients and respect explicit or custom defaults', async () => {
+  const appClient = makeFakeClient(() => ({
+    approve: choiceResponse('allow', { allow: 0.9, block: 0.1 }),
+  }));
+  await approve(appClient, { instruction: 'Check balance', proposedAction: 'get_balance()' });
+  assert.equal(appClient.seen[0].request.model, APPROVE_MODEL);
+
+  await approve(appClient, {
+    instruction: 'Check balance',
+    proposedAction: 'get_balance()',
+    model: 'zils-shared',
+  });
+  assert.equal(appClient.seen[1].request.model, 'zils-shared');
+
+  const verClient = makeFakeClient(() => ({
+    verify: choiceResponse('verified', { verified: 0.9, unverified: 0.1 }),
+  }));
+  await verify(verClient, { evidence: 'Revenue was $4M.', claim: 'Revenue was $4M.' });
+  assert.equal(verClient.seen[0].request.model, VERIFY_MODEL);
+
+  const comClient = makeFakeClient(() => ({
+    commit: choiceResponse('commit', { commit: 0.9, skip: 0.1 }),
+  }));
+  await commit(comClient, { text: 'Cap flights at $600.' });
+  assert.equal(comClient.seen[0].request.model, COMMIT_MODEL);
+
+  const typedClient = makeFakeClient(() => ({
+    commit: choiceResponse('standing_rule', {
+      standing_rule: 0.8,
+      state_update: 0.1,
+      routine_check: 0.05,
+      small_talk: 0.05,
+    }),
+  }));
+  await commit(typedClient, { text: 'Cap flights at $600.', typed: true });
+  assert.equal(typedClient.seen[0].request.model, undefined);
+
+  const localClient = {
+    ...makeFakeClient(() => ({
+      approve: choiceResponse('allow', { allow: 0.9, block: 0.1 }),
+    })),
+    defaultModel: 'local-d3',
+  };
+  await approve(localClient, { instruction: 'Check balance', proposedAction: 'get_balance()' });
+  assert.equal(localClient.seen[0].request.model, undefined);
 });

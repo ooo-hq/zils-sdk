@@ -19,8 +19,11 @@ export {
   type SupersessionScope,
 } from './supersession.js';
 export {
+  APPROVE_MODEL,
+  COMMIT_MODEL,
   MAX_FIRST_ERROR_STEPS,
   MAX_KEEP_ITEMS,
+  VERIFY_MODEL,
   approve,
   clarify,
   commit,
@@ -92,6 +95,8 @@ function baseURL(value: string): string {
 
 /** Zils defaults over the compatible TypeSafe client; automatic retries are off. */
 export class ZilsClient extends TypeSafeClient {
+  readonly defaultModel: string;
+
   constructor(config: ZilsClientConfig = {}) {
     const apiKey = config.apiKey ?? env('ZILS_API_KEY') ?? '';
     if (!/^[\x21-\x7E]+$/.test(apiKey)) throw new Error('Set ZILS_API_KEY to a nonempty API key without whitespace.');
@@ -109,6 +114,7 @@ export class ZilsClient extends TypeSafeClient {
       // Decisions are paid requests: never forward them through an HTTP redirect.
       fetch: (url, init) => transport(url, { ...init, redirect: 'error' }),
     });
+    this.defaultModel = model;
   }
 
   override systemOne<const Q extends Questions>(request: SystemOneRequest<Q>, options?: RequestOptions): APIPromise<SystemOneResult<Q>> {

@@ -74,8 +74,10 @@ class ZilsClient(TypeSafeClient):
         timeout: float = 60,
         retry: RetryPolicy | None = None,
     ) -> None:
+        cfg = client_config(api_key, base_url, model)
+        self.default_model: str = cfg["model"]
         super().__init__(
-            **client_config(api_key, base_url, model),
+            **cfg,
             timeout=timeout,
             retry=retry if retry is not None else RetryPolicy(max_retries=0),
         )
@@ -120,8 +122,10 @@ class AsyncZilsClient(AsyncTypeSafeClient):
         timeout: float = 60,
         retry: RetryPolicy | None = None,
     ) -> None:
+        cfg = client_config(api_key, base_url, model)
+        self.default_model: str = cfg["model"]
         super().__init__(
-            **client_config(api_key, base_url, model),
+            **cfg,
             timeout=timeout,
             retry=retry if retry is not None else RetryPolicy(max_retries=0),
         )

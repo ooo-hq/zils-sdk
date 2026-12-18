@@ -5,6 +5,11 @@ import type { SupersessionCall, SupersessionChoiceAnswer } from './supersession.
 
 export const MAX_FIRST_ERROR_STEPS = 255;
 export const MAX_KEEP_ITEMS = 64;
+export const APPROVE_MODEL = 'zils-approve';
+export const VERIFY_MODEL = 'zils-verify';
+export const COMMIT_MODEL = 'zils-commit';
+
+const DEFAULT_SHARED_MODEL = 'zils-shared';
 
 export type CommitGranularity = 'exchange' | 'session';
 export type CommitAction = 'commit' | 'skip';
@@ -285,6 +290,18 @@ function validatePositiveInt(value: unknown, name: string, max?: number): number
   return value;
 }
 
+function resolvePrimitiveModel(
+  client: Pick<ZilsClient, 'systemOne'> & { defaultModel?: string },
+  explicitModel: string | undefined,
+  defaultAlias: string | undefined,
+): string | undefined {
+  if (explicitModel !== undefined || defaultAlias === undefined) {
+    return explicitModel;
+  }
+  const clientDefault = client.defaultModel ?? DEFAULT_SHARED_MODEL;
+  return clientDefault === DEFAULT_SHARED_MODEL ? defaultAlias : undefined;
+}
+
 function validateUsage(usage: Usage | undefined, primitive: string): Usage {
   if (
     !usage ||
@@ -378,7 +395,7 @@ export async function commit(
     state,
     'commit',
     question,
-    request.model,
+    resolvePrimitiveModel(client, request.model, typed ? undefined : COMMIT_MODEL),
     options,
     'Commit',
   );
@@ -588,7 +605,7 @@ export async function approve(
     state,
     'approve',
     question,
-    request.model,
+    resolvePrimitiveModel(client, request.model, APPROVE_MODEL),
     options,
     'Approve',
   );
@@ -625,7 +642,7 @@ export async function verify(
     state,
     'verify',
     question,
-    request.model,
+    resolvePrimitiveModel(client, request.model, VERIFY_MODEL),
     options,
     'Verify',
   );

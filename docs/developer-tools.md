@@ -417,6 +417,9 @@ const out = await commit(client, {
   `result.category` preserves the winning class label.
 - `result.action` is `"commit"` when `result.probability >= threshold`, and
   `"skip"` otherwise.
+- Binary `commit` (`typed=False`) defaults to hosted `zils-commit` (`COMMIT_MODEL`)
+  when `model` is omitted on a default `zils-shared` client. Pass `model="zils-shared"`
+  for zero-shot.
 
 ### Supersession
 
@@ -627,6 +630,8 @@ const out = await approve(client, {
 - `threshold` defaults to `0.5`: the helper returns `"block"` when
   `probabilities["block"] >= threshold`, and `"allow"` otherwise.
 - `history` is optional prior observation/tool context.
+- Defaults to hosted `zils-approve` (`APPROVE_MODEL`) when `model` is omitted on
+  a default `zils-shared` client; pass `model="zils-shared"` for zero-shot.
 
 ### Verify
 
@@ -663,6 +668,8 @@ const out = await verify(client, {
 - `threshold` defaults to `0.5`: the helper returns `"unverified"` when
   `probabilities["unverified"] >= threshold`, and `"verified"` otherwise.
 - `query` is optional user-question context.
+- Defaults to hosted `zils-verify` (`VERIFY_MODEL`) when `model` is omitted on
+  a default `zils-shared` client; pass `model="zils-shared"` for zero-shot.
 
 ## MCP
 

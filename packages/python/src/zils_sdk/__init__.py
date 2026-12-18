@@ -23,8 +23,11 @@ from ._ranking import RankedItem
 from .client import AsyncZilsClient, RankResult, SystemOneResponse, Usage, ZilsClient
 from .fit import record
 from .primitives import (
+    APPROVE_MODEL,
+    COMMIT_MODEL,
     MAX_FIRST_ERROR_STEPS,
     MAX_KEEP_ITEMS,
+    VERIFY_MODEL,
     ApproveAction,
     ApproveResponse,
     ApproveResult,
@@ -70,14 +73,16 @@ from .supersession import (
     supersession,
 )
 
-__version__ = "0.4.31"
+__version__ = "0.4.32"
 __all__ = [
     "APIError",
+    "APPROVE_MODEL",
     "Answer",
     "ApproveAction",
     "ApproveResponse",
     "ApproveResult",
     "AsyncZilsClient",
+    "COMMIT_MODEL",
     "Choice",
     "ChoiceAnswer",
     "ClarifyAction",
@@ -118,6 +123,7 @@ __all__ = [
     "SupersessionUsage",
     "SystemOneResponse",
     "Usage",
+    "VERIFY_MODEL",
     "VerifyResponse",
     "VerifyResult",
     "VerifyVerdict",
