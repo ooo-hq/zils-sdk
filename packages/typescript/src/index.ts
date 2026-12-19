@@ -57,6 +57,19 @@ export {
   type VerifyResult,
   type VerifyVerdict,
 } from './primitives.js';
+export {
+  ToolBlockedError,
+  UnverifiedOutputError,
+  createPrimitiveMiddleware,
+  guardOutput,
+  guardTool,
+  type GuardOutputOptions,
+  type GuardToolOptions,
+  type OutputGateResult,
+  type PolicyDecision,
+  type PrimitiveMiddlewareDefaults,
+  type ToolGateDecision,
+} from './middleware.js';
 
 export {
   noul, choice, score, APIError, APIConnectionError, APITimeoutError,

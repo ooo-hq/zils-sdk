@@ -22,6 +22,17 @@ from typesafe_sdk import (
 from ._ranking import RankedItem
 from .client import AsyncZilsClient, RankResult, SystemOneResponse, Usage, ZilsClient
 from .fit import record
+from .middleware import (
+    OutputGateResult,
+    PolicyDecision,
+    ToolBlockedError,
+    ToolGateDecision,
+    UnverifiedOutputError,
+    async_guard_output,
+    async_guard_tool,
+    guard_output,
+    guard_tool,
+)
 from .primitives import (
     APPROVE_MODEL,
     COMMIT_MODEL,
@@ -107,6 +118,8 @@ __all__ = [
     "ModelMetadata",
     "Noul",
     "NoulAnswer",
+    "OutputGateResult",
+    "PolicyDecision",
     "Question",
     "Questions",
     "RankedItem",
@@ -122,6 +135,9 @@ __all__ = [
     "SupersessionScope",
     "SupersessionUsage",
     "SystemOneResponse",
+    "ToolBlockedError",
+    "ToolGateDecision",
+    "UnverifiedOutputError",
     "Usage",
     "VERIFY_MODEL",
     "VerifyResponse",
@@ -134,12 +150,16 @@ __all__ = [
     "async_clarify",
     "async_commit",
     "async_first_error",
+    "async_guard_output",
+    "async_guard_tool",
     "async_keep",
     "async_supersession",
     "async_verify",
     "clarify",
     "commit",
     "first_error",
+    "guard_output",
+    "guard_tool",
     "keep",
     "record",
     "supersession",
