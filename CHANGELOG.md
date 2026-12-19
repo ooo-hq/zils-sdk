@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.32 — 2026-12-18
+## 0.4.32 — 2026-12-19
 
 - Routed `approve`, `verify`, and binary `commit` (`typed=False`) to the hosted
   calibrated Zils Primitives aliases (`zils-approve`, `zils-verify`, `zils-commit`)
@@ -9,6 +9,10 @@
   exposed `client.default_model` (Python) / `client.defaultModel` (TypeScript) so
   custom client defaults (e.g. local loopback servers) and explicit `model="zils-shared"`
   overrides are always preserved.
+- Added zero-dependency agent middleware helpers and framework recipes
+  (`examples/agent-middleware/`): `guard_tool` / `async_guard_tool` and
+  `guard_output` / `async_guard_output` in Python; `guardTool`, `guardOutput`,
+  and `createPrimitiveMiddleware` in TypeScript.
 
 ## 0.4.31 — 2026-12-18
 
