@@ -13,6 +13,11 @@ import {
   APPROVE_MODEL,
   VERIFY_MODEL,
   COMMIT_MODEL,
+  guardTool,
+  guardOutput,
+  createPrimitiveMiddleware,
+  ToolBlockedError,
+  UnverifiedOutputError,
   type RankResult,
   type SupersessionResponse,
   type CommitResponse,
@@ -21,6 +26,7 @@ import {
   type KeepResponse,
   type ApproveResponse,
   type VerifyResponse,
+  type OutputGateResult,
 } from '../src';
 
 async function typed(client: ZilsClient) {
@@ -109,12 +115,26 @@ async function typed(client: ZilsClient) {
   verify(client, { claim: 'Q4 revenue was $4.2M.' });
 
   const defaultModels: string[] = [APPROVE_MODEL, VERIFY_MODEL, COMMIT_MODEL, client.defaultModel];
+  const guardedFn = guardTool(client, async (args: { to: string }) => args.to, {
+    name: 'send_email',
+    instruction: 'Summarize inbox',
+    policy: (args) => (args.to.endsWith('@co.com') ? 'allow' : null),
+  });
+  const guardedOut: string = await guardedFn({ to: 'a@co.com' });
+  const mw = createPrimitiveMiddleware(client, { model: 'zils-shared' });
+  const outRes: OutputGateResult = await mw.output(async () => 'Q4 was $4.2M', {
+    evidence: 'Q4 was $4.2M',
+  });
+  const outOk: boolean = outRes.verified;
+  void ToolBlockedError;
+  void UnverifiedOutputError;
+  void guardOutput;
 
   return {
     probability, label, billable, index, relativeStrength, grouped,
     supAction, supTargets, supScope, keepOriginal, supBillable,
     comAction, comProb, claAction, feStep, feAgent, kpSelected,
-    appAction, verVerdict, defaultModels,
+    appAction, verVerdict, defaultModels, guardedOut, outOk,
   };
 }
 void typed;
