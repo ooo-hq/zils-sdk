@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.33 — 2026-12-21
 
 - Fit scan and MCP now report decision API hints as `review` instead of
   `drop-in`. Check request and answer shapes before switching providers.
