@@ -172,7 +172,9 @@ def build_server():
         """Find the model calls in the user's code that make typed decisions Zils could answer. Local; no login.
 
         Returns findings (each call: kind, name, function, location, question) and questions, drafted Zils
-        questions for the decision calls ({id: {type, instructions, criteria}}). Read the code around each call
+        questions for the decision calls ({id: {type, instructions, criteria}}). A review finding means
+        the caller must check request and answer compatibility. Choice selects one option.
+        Read the code around each call
         and replace every TODO before using the questions. Programs that decide without a model call (rules, a
         scripted player) are not found: wrap that function with record() instead.
         """

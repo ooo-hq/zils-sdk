@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fit scan and MCP now report decision API hints as `review` instead of
+  `drop-in`. Check request and answer shapes before switching providers.
+  Fit rejects multi-select questions before replay.
+
 ## 0.4.32 — 2026-12-19
 
 - Routed `approve`, `verify`, and binary `commit` (`typed=False`) to the hosted

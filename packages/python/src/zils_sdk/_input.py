@@ -21,6 +21,13 @@ def parse_json(text: str):
         raise ValueError("Input must be valid JSON with unique keys and finite numbers.") from None
 
 
+def check_single_answer(question) -> None:
+    if question.get("type") == "multi_choice" or (
+        question.get("type") == "choice" and question.get("multiple", False) is not False
+    ):
+        raise ValueError("Choice cannot answer multi-select. Use one Noul per independent label.")
+
+
 def check_request(state, questions) -> None:
     if not isinstance(state, (str, dict, list)):
         raise ValueError("State must be text, a JSON object, or an array.")
@@ -29,7 +36,11 @@ def check_request(state, questions) -> None:
     for name, question in questions.items():
         if not isinstance(name, str) or not name or not isinstance(question, dict):
             raise ValueError("Each named question must be an object.")
-        if set(question) - {"type", "instructions", "criteria"}:
+        check_single_answer(question)
+        fields = {"type", "instructions", "criteria"}
+        if question.get("type") == "choice":
+            fields.add("multiple")
+        if set(question) - fields:
             raise ValueError(
                 "A question has unsupported fields; use type, instructions, and criteria."
             )

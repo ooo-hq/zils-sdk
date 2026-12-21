@@ -136,7 +136,7 @@ class RecordTests(unittest.TestCase):
 
 
 class ScanTests(unittest.TestCase):
-    def test_finds_decisions_drop_ins_and_skips_text_and_tests(self):
+    def test_finds_decisions_and_calls_to_review_and_skips_text_and_tests(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name, text in APP.items():
                 (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
@@ -147,12 +147,12 @@ class ScanTests(unittest.TestCase):
                 {
                     "frustration": "decision",
                     "draft_reply": "text",
-                    "decide": "drop-in",
+                    "decide": "review",
                     "is_urgent": "decision",
                     "department": "decision",
                     "status": "decision",
                     "category": "decision",
-                    "createConfig": "drop-in",
+                    "createConfig": "review",
                 },
             )
             by_name = {f["name"]: f for f in scan(tmp)}
@@ -270,6 +270,34 @@ class FitCliTests(unittest.TestCase):
             timeout=30,
             cwd=self.tmp,
         )
+
+    def test_decision_endpoints_alone_cannot_establish_compatibility(self):
+        for name, questions in {
+            "ordinary": '{"tag":{"type":"choice","criteria":{"a":null,"b":null}}}',
+            "single": '{"tag":{"type":"choice","multiple":false}}',
+            "many": '{"tag":{"type":"choice","multiple":true}}',
+            "set": '{"tag":{"type":"multi_choice"}}',
+            "dynamic": "makeQuestions()",
+        }.items():
+            (self.tmp / f"{name}.ts").write_text(
+                f'post("https://openrouter.ai/api/v1/decisions", {{questions: {questions}}})'
+            )
+        result = self.cli("scan", ".", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        found = json.loads(result.stdout)
+        self.assertEqual([f["kind"] for f in found], ["review"] * 5)
+        self.assertEqual(draft_questions(found), {})
+        result = self.cli("scan", ".")
+        self.assertIn("Review before switching", result.stdout)
+        self.assertIn("multi-select", result.stdout)
+        self.assertNotIn("Already Jev-compatible", result.stdout)
+
+    def test_fit_refuses_multi_select_before_loading_credentials_or_logs(self):
+        for q in ({"type": "choice", "multiple": True}, {"type": "multi_choice"}):
+            (self.tmp / "questions.json").write_text(json.dumps({"tags": q}))
+            result = self.cli("run", "--questions", "questions.json", "--log", "missing.jsonl")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("multi-select", result.stderr)
 
     def test_scan_writes_questions_and_run_replays_the_log(self):
         (self.tmp / "app").mkdir()
@@ -398,6 +426,7 @@ class GuideTests(unittest.TestCase):
             "Check whether it's urgent",
             "Rate frustration",
             "Route ticket",
+            "Review before switching",
             "Developers: zils fit scan lists the exact code for each.",
         ):
             self.assertIn(line, out)

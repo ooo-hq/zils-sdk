@@ -100,23 +100,29 @@ class McpFitTests(unittest.TestCase):
                 )
                 self.assertTrue(capped.isError)
                 self.assertIn("exceed", capped.content[0].text)
+                multi = {"type": "choice", "multiple": True, "criteria": {"a": None, "b": None}}
+                refused = await session.call_tool(
+                    "fit_run", {"questions": {"is_urgent": multi}, "log": str(log)}
+                )
+                self.assertTrue(refused.isError)
+                self.assertIn("multi-select", refused.content[0].text)
                 self.assertEqual(len(service.calls), 0)  # nothing was sent
                 result = await session.call_tool(
                     "fit_run",
                     {
                         "questions": questions,
                         "log": str(log),
-                        "model": "zils-adapter-trained",
+                        "model": "zils-test-r1",
                         "max_rows": 10,
                     },
                 )
                 self.assertFalse(result.isError, result.content)
                 report = result.structuredContent
-                self.assertEqual((report["rows"], report["model"]), (6, "zils-adapter-trained"))
+                self.assertEqual((report["rows"], report["model"]), (6, "zils-test-r1"))
                 self.assertIn("is_urgent", report["questions"])
-                asked = [body for method, _, _, body in service.calls if method == "POST"]
+                asked = [body for method, _, _, body, *_ in service.calls if method == "POST"]
                 self.assertEqual(len(asked), 6)
-                self.assertEqual({body["model"] for body in asked}, {"zils-adapter-trained"})
+                self.assertEqual({body["model"] for body in asked}, {"zils-test-r1"})
 
             self.run_session(env, check)
 

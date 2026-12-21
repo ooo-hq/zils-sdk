@@ -44,9 +44,9 @@ Do not change the app's code unless the user asks; offer the change instead.
 
 ## Switching to Zils
 
-Zils speaks the Jev (TypeSafe System One) API: `POST https://training.zils.ai/decision/v1/systemone` with `Authorization: Bearer <key>` and the same `{model, state, questions}` body; answers come back in the same shape. The model for stock testing is `zils-shared`. So:
+For compatible System One questions use `POST https://training.zils.ai/decision/v1/systemone` with `Authorization: Bearer <key>` and a `{model, state, questions}` body. The model for stock testing is `zils-shared`.
 
-- Code already calling Jev or a System One endpoint: change the base URL, key and model.
+- Review the actual questions and expected answers before changing a provider. A scan finding of `review` (formerly `drop-in`) only identifies a possible migration. Choice returns one option. Keep `multi_choice` and `multiple: true` on the original provider unless a separately evaluated replacement preserves all applicable labels, including an empty set.
 - An app with a provider setting (for example `provider:model`): add a `zils` provider that reuses its System One client with the URL above and a `ZILS_API_KEY` setting, then select `zils:zils-shared`. Offer this change; make it only if asked.
 - LLM calls: replace the call with a Zils request through the SDK (`ZilsClient().system_one(...)` in Python, `new ZilsClient().systemOne(...)` in TypeScript), keeping the LLM as the fallback below the cutoff. Do it as a pull request, as below.
 

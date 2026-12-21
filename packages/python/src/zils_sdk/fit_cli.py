@@ -139,7 +139,7 @@ def _scan(args):
             return f"{Path(path).resolve().relative_to(base)}:{line}"
 
         decisions = [f for f in found if f["kind"] == "decision"]
-        drop_ins = [f for f in found if f["kind"] == "drop-in"]
+        reviews = [f for f in found if f["kind"] == "review"]
         text = [f for f in found if f["kind"] == "text"]
         print()
         print(
@@ -163,13 +163,13 @@ def _scan(args):
                 ],
                 paint,
             )
-        if drop_ins:
+        if reviews:
             print(
-                f"\n {paint('◆', '35')} {paint('Already Jev-compatible', '1')}  "
-                f"{paint(str(len(drop_ins)), '35')}  "
-                f"{paint('point it at Zils: change the base URL and model', '2')}"
+                f"\n {paint('◆', '35')} {paint('Review before switching', '1')}  "
+                f"{paint(str(len(reviews)), '35')}  "
+                f"{paint('check question and answer shapes, especially multi-select', '2')}"
             )
-            _table([[(f["function"], "1"), (where(f), "2")] for f in drop_ins], paint)
+            _table([[(f["function"], "1"), (where(f), "2")] for f in reviews], paint)
         if text:
             hint = "" if args.all else "  (--all to list)"
             print(

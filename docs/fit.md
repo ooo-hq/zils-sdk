@@ -50,8 +50,11 @@ or `--json` for machine-readable output. Each call shows what was found:
 
 - `noul`, `choice`, `score`: a decision Zils can answer. The scan drafts a Zils
   question for it in `questions.json`.
-- `drop-in`: the call already uses the Jev decision API shape. Point it at
-  `https://training.zils.ai/decision` with a Zils model; no question to draft.
+- `review` replaces `drop-in` in scan JSON. A decision endpoint or model name
+  was found. Check each request and response in that file before switching.
+  The scanner cannot verify dynamic questions and drafts nothing for these calls.
+  Zils Choice returns one option. For `multi_choice` or `multiple: true`, keep
+  the existing provider or evaluate one Noul per independent label.
 - `skip: free text`: the call writes text; Zils does not replace it.
 
 The scan reads source text and makes no requests. It recognises common OpenAI,
