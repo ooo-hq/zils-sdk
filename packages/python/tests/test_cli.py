@@ -56,7 +56,8 @@ class CliTests(unittest.TestCase):
 
     def test_decide_from_stdin_and_body_file_preserves_usage(self):
         body = Path(self.temp.name) / "request.json"
-        body.write_text(json.dumps({"state": {"ticket": "Refund"}, "questions": QUESTIONS}))
+        questions = {**QUESTIONS, "team": dict(QUESTIONS["team"], multiple=False)}
+        body.write_text(json.dumps({"state": {"ticket": "Refund"}, "questions": questions}))
         with api() as service:
             self.env.update(ZILS_API_KEY="valid-key", ZILS_BASE_URL=service.url)
             for args, stdin in [
@@ -77,6 +78,13 @@ class CliTests(unittest.TestCase):
                 '{"state":"private-text","state":"second","questions":{}}',
                 json.dumps({"state": "private-text", "questions": QUESTIONS, "typo": True}),
                 json.dumps({"state": "private-text", "questions": {"q": {"type": "invalid"}}}),
+                json.dumps({"state": "private-text", "questions": {"q": {"type": "multi_choice"}}}),
+                json.dumps(
+                    {
+                        "state": "private-text",
+                        "questions": {"q": dict(QUESTIONS["team"], multiple=True)},
+                    }
+                ),
             ):
                 result = self.run_cli("decide", "--body", body)
                 self.assertEqual(result.returncode, 2, result.stderr)

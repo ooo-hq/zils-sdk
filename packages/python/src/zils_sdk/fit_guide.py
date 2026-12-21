@@ -268,7 +268,7 @@ def guide(path, include_tests=False):
     files = source_files(root, include_tests)
     found = scan(root, include_tests, files=files)
     decisions = [f for f in found if f["kind"] == "decision"]
-    switches = [f for f in found if f["kind"] == "drop-in"]
+    reviews = [f for f in found if f["kind"] == "review"]
     text = [f for f in found if f["kind"] == "text"]
 
     step(style, 1, "Read your code")
@@ -295,12 +295,12 @@ def guide(path, include_tests=False):
             say(f"{style.bold(str(n).rjust(2))}  {describe(item)}", 5)
             where = Path(item["location"]).name  # file:line; zils fit scan shows full paths
             say(f"    {style.dim(item['function'] + '()  ' + where)}", 5)
-    if switches:
+    if reviews:
         print()
-        say("Your app already sends some decisions to a decision model. Your", 5)
-        say("developer can point it at Zils by changing the address and model name.", 5)
-        for item in switches:
-            say(f"  {style.dim(relative(item['location'], base))}", 5)  # the one file to change
+        say("Review before switching these calls. Check the question and answer shapes.", 5)
+        say("Zils Choice returns one option. Multi-select needs a different request.", 5)
+        for item in reviews:
+            say(f"  {style.dim(relative(item['location'], base))}", 5)
     if text:
         print()
         if len(text) == 1:

@@ -18,6 +18,8 @@ import threading
 import time
 from pathlib import Path
 
+from ._input import check_single_answer
+
 LOG_ENV = "ZILS_FIT_LOG"
 DEFAULT_LOG = "fit-log.jsonl"
 _lock = threading.Lock()
@@ -107,6 +109,9 @@ def run_rows(questions, log, *, target, max_rows):
     """The logged inputs `zils fit run` would send, after the checks that keep it from spending by mistake."""
     if not isinstance(questions, dict) or not questions:
         raise ValueError("Questions must be a JSON object of Zils questions.")
+    for q in questions.values():
+        if isinstance(q, dict):
+            check_single_answer(q)
     if any("TODO" in json.dumps(q) for q in questions.values()):
         raise ValueError("Replace every TODO in the questions first.")
     if not 0 < target < 1 or max_rows < 1:
@@ -127,7 +132,7 @@ CALL = re.compile(
     r"chat\.completions\.create\(|messages\.create\(|responses\.create\(|"
     r"\bgenerate(?:Object|Text)\(|\bllm\.invoke\(|\bcompletion\("
 )
-# Calls already in the Jev decision-API shape only need a new base URL and model.
+# An endpoint or model name cannot establish request and response compatibility.
 JEV = re.compile(r"/v1/systemone|/decisions[\"'/]|typesafe/jev|[\"']jev-[\d.]+")
 DECIDE = re.compile(r"\.decide\(")  # a Jev call only when a questions body is nearby
 WINDOW = 20  # ponytail: fixed line windows; use a parser if call sites get long
@@ -205,7 +210,7 @@ def source_files(root, include_tests=False):
 
 
 def scan(root, include_tests=False, files=None):
-    """Model call sites as dicts: location, name, kind ("decision", "drop-in" or "text"), question."""
+    """Model call sites as dicts: location, name, kind ("decision", "review" or "text"), question."""
     found = []
     for path in files if files is not None else source_files(root, include_tests):
         # Comments are blanked, keeping line numbers: a model named in a comment is not a call.
@@ -213,7 +218,7 @@ def scan(root, include_tests=False, files=None):
             "" if COMMENT.match(line) else line
             for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
         ]
-        calls, drop_in = [], False
+        calls, reviewed = [], False
         for i, line in enumerate(lines):
             # ponytail: one call per 8 lines; a parser would split adjacent calls properly
             decide = DECIDE.search(line) and "questions" in "\n".join(lines[i : i + 8])
@@ -233,17 +238,17 @@ def scan(root, include_tests=False, files=None):
             if JEV.search(lines[i]) or (
                 (JEV.search(text) or DECIDE.search(lines[i])) and "questions" in text
             ):
-                if not drop_in:  # one switch per file, however many providers it lists
+                if not reviewed:  # one review per file, however many providers it lists
                     found.append(
                         {
                             "location": location,
                             "name": name,
                             "function": name,
-                            "kind": "drop-in",
+                            "kind": "review",
                             "question": None,
                         }
                     )
-                drop_in = True
+                reviewed = True
                 continue
             qid, question = _classify(text, name, returns)
             kind = "decision" if question else "text"

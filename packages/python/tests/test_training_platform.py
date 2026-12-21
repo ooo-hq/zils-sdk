@@ -199,10 +199,11 @@ class PlatformTrainingTests(unittest.TestCase):
 
     def test_pool_discovery_selection_and_resume_use_real_coordinator(self):
         from platform_training import training_service
+        from tests.promoted_profile import promoted
         from tests.test_model_pools import CONFIG, LITE
         from zils import models
 
-        with training_service(pools=CONFIG) as service:
+        with promoted(), training_service(pools=CONFIG) as service:
             session = {
                 "account_id": "11111111-1111-4111-8111-111111111111",
                 "access_token": "owner-token",
