@@ -84,7 +84,7 @@ from .supersession import (
     supersession,
 )
 
-__version__ = "0.4.32"
+__version__ = "0.4.33"
 __all__ = [
     "APIError",
     "APPROVE_MODEL",
