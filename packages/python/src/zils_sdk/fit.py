@@ -209,6 +209,25 @@ def source_files(root, include_tests=False):
     )
 
 
+def _decision_protocol(text):
+    """Classify the decision API contract referenced around a review site."""
+    if re.search(r"openrouter\.ai[^\n\"']*/v1/decisions|/api/v1/decisions", text):
+        return "openrouter_v1"
+    if re.search(r"/alpha/decisions", text):
+        return "openrouter_alpha"
+    if re.search(r"openai\.com[^\n\"']*/v1/decisions|gpt-6-luna", text) or (
+        "/v1/decisions" in text
+        and re.search(r"[\"']input[\"']\s*:", text)
+        and re.search(r"[\"']predicate[\"']|[\"']choices[\"']", text)
+    ):
+        return "openai_v1"
+    if re.search(r"/v1/systemone|typesafe/jev|[\"']jev-[\d.]+", text):
+        return "typesafe_systemone"
+    if "/v1/decisions" in text:
+        return "decisions_v1"
+    return "decision_api"
+
+
 def scan(root, include_tests=False, files=None):
     """Model call sites as dicts: location, name, kind ("decision", "review" or "text"), question."""
     found = []
@@ -245,6 +264,7 @@ def scan(root, include_tests=False, files=None):
                             "name": name,
                             "function": name,
                             "kind": "review",
+                            "protocol": _decision_protocol(text),
                             "question": None,
                         }
                     )

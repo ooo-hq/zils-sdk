@@ -463,3 +463,25 @@ class AgentSkillTests(unittest.TestCase):
         message = error_message(error)
         self.assertIn("HTTP 422", message)
         self.assertIn("The service said: Customer adapters require text.", message)
+
+
+class DecisionProtocolScanTests(unittest.TestCase):
+    def test_scan_identifies_openrouter_v1_openai_v1_and_systemone_protocols(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "or_v1.py").write_text(
+                "def ask(x):\n"
+                '    return post("https://openrouter.ai/api/v1/decisions", json={"state": x, "questions": {}})\n'
+            )
+            (root / "oa_v1.py").write_text(
+                "def ask(x):\n"
+                '    return post("https://api.openai.com/v1/decisions", json={"model": "gpt-6-luna", "input": x, "questions": [{"type": "predicate"}]})\n'
+            )
+            (root / "ts_s1.py").write_text(
+                "def ask(x):\n"
+                '    return post("https://api.typesafe.ai/v1/systemone", json={"state": x, "questions": {}})\n'
+            )
+            found = {Path(item["location"].split(":")[0]).name: item for item in scan(root)}
+        self.assertEqual(found["or_v1.py"]["protocol"], "openrouter_v1")
+        self.assertEqual(found["oa_v1.py"]["protocol"], "openai_v1")
+        self.assertEqual(found["ts_s1.py"]["protocol"], "typesafe_systemone")
