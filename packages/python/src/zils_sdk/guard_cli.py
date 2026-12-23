@@ -38,8 +38,47 @@ def add_parser(subparsers) -> None:
     hook.add_argument("--threshold", type=float, help="Flag threshold (0 to 1)")
     hook.add_argument("--timeout", type=float, default=guard.SCORE_TIMEOUT_S)
 
+    pre_tool = commands.add_parser(
+        "pre-tool",
+        help="Claude Code PreToolUse hook handler with tri-state allow/ask/deny gating",
+    )
+    pre_tool.add_argument(
+        "--model",
+        help=f"Zils approve model or custom adapter ID (default {guard.DEFAULT_PRE_TOOL_MODEL})",
+    )
+    pre_tool.add_argument(
+        "--allow-below",
+        type=float,
+        default=guard.DEFAULT_ALLOW_BELOW,
+        help=f"Auto-allow when P(block) <= value (default {guard.DEFAULT_ALLOW_BELOW})",
+    )
+    pre_tool.add_argument(
+        "--deny-above",
+        type=float,
+        default=guard.DEFAULT_DENY_ABOVE,
+        help=f"Auto-deny when P(block) >= value (default {guard.DEFAULT_DENY_ABOVE})",
+    )
+    pre_tool.add_argument("--instruction", help="Override user task context for approval")
+    pre_tool.add_argument(
+        "--allow-tools",
+        default="",
+        help="Comma-separated tool names to auto-allow without calling Zils",
+    )
+    pre_tool.add_argument(
+        "--deny-pattern",
+        action="append",
+        default=[],
+        help="Regex pattern to auto-deny before calling Zils (repeatable)",
+    )
+    pre_tool.add_argument(
+        "--fail-closed",
+        action="store_true",
+        help="Deny instead of asking when Zils cannot be reached",
+    )
+    pre_tool.add_argument("--timeout", type=float, default=guard.SCORE_TIMEOUT_S)
+
     install = commands.add_parser(
-        "install", help="Install Claude Code PostToolUse hooks for WebFetch and Bash fetches"
+        "install", help="Install Claude Code PostToolUse and/or PreToolUse hooks"
     )
     install.add_argument(
         "--global",
@@ -55,8 +94,32 @@ def add_parser(subparsers) -> None:
         action="store_true",
         help="Install only for WebFetch (skip Bash fetch commands)",
     )
-    install.add_argument("--model", help="Pin a Zils model or custom adapter ID in the hook")
-    install.add_argument("--threshold", type=float, help="Pin a flag threshold in the hook")
+    install.add_argument(
+        "--pre-tool",
+        action="store_true",
+        help="Also install Claude Code PreToolUse hooks (Bash, Write, Edit, mcp__.*)",
+    )
+    install.add_argument(
+        "--pre-tool-only",
+        action="store_true",
+        help="Install only PreToolUse hooks (skip PostToolUse hooks)",
+    )
+    install.add_argument(
+        "--model", help="Pin a Zils model or custom adapter ID in the PostToolUse hook"
+    )
+    install.add_argument(
+        "--threshold", type=float, help="Pin a flag threshold in the PostToolUse hook"
+    )
+    install.add_argument(
+        "--approve-model", help="Pin a Zils model or custom adapter ID in the PreToolUse hook"
+    )
+    install.add_argument("--allow-below", type=float, help="Pin PreToolUse allow_below threshold")
+    install.add_argument("--deny-above", type=float, help="Pin PreToolUse deny_above threshold")
+    install.add_argument(
+        "--fail-closed",
+        action="store_true",
+        help="Pin --fail-closed on the PreToolUse hook",
+    )
     install.add_argument("--json", action="store_true", dest="as_json")
 
     uninstall = commands.add_parser("uninstall", help="Remove Zils Guard Claude Code hooks")
@@ -97,7 +160,35 @@ def add_parser(subparsers) -> None:
     mcp_p.add_argument(
         "--fail-closed",
         action="store_true",
-        help="Block tool output if Zils cannot be reached (default fails open)",
+        help="Block tool output/call if Zils cannot be reached (default fails open)",
+    )
+    mcp_p.add_argument(
+        "--gate-calls",
+        action="store_true",
+        help="Also gate outbound tools/call requests with Zils Approve before forwarding",
+    )
+    mcp_p.add_argument(
+        "--approve-model",
+        help=f"Model for outbound --gate-calls (default {guard.DEFAULT_PRE_TOOL_MODEL})",
+    )
+    mcp_p.add_argument(
+        "--approve-threshold",
+        type=float,
+        default=guard_mcp.DEFAULT_APPROVE_THRESHOLD,
+        help=(
+            f"Block outbound call when P(block) >= value "
+            f"(default {guard_mcp.DEFAULT_APPROVE_THRESHOLD})"
+        ),
+    )
+    mcp_p.add_argument(
+        "--instruction",
+        default="",
+        help="User task context for outbound --gate-calls (or set ZILS_GUARD_TASK)",
+    )
+    mcp_p.add_argument(
+        "--skip-gate-tools",
+        default="",
+        help="Comma-separated MCP tool names exempt from outbound --gate-calls",
     )
     mcp_p.add_argument("--timeout", type=float, default=guard.SCORE_TIMEOUT_S)
     mcp_p.add_argument(
@@ -217,13 +308,44 @@ def _run_check(args) -> None:
 
 def _run_install(args) -> None:
     target = _settings_target(args.install_global, args.project)
-    cmd = guard.default_hook_command(model=args.model, threshold=args.threshold)
-    info = guard.install_claude_hooks(target, cmd, include_bash=not args.webfetch_only)
+    include_pre_tool = bool(args.pre_tool or args.pre_tool_only)
+    cmd = (
+        None
+        if args.pre_tool_only
+        else guard.default_hook_command(model=args.model, threshold=args.threshold)
+    )
+    pre_cmd = (
+        guard.default_pre_tool_hook_command(
+            model=args.approve_model,
+            allow_below=args.allow_below,
+            deny_above=args.deny_above,
+            fail_closed=args.fail_closed,
+        )
+        if include_pre_tool
+        else None
+    )
+    info = guard.install_claude_hooks(
+        target,
+        cmd,
+        include_bash=not args.webfetch_only,
+        include_pre_tool=include_pre_tool,
+        pre_tool_command=pre_cmd,
+    )
     if args.as_json:
         print(json.dumps(info, ensure_ascii=False))
         return
-    print(f"Installed Zils Guard hooks ({', '.join(info['matchers'])}) in {info['settings_path']}")
-    print(f"Command: {info['command']}")
+    if info["matchers"]:
+        print(
+            f"Installed Zils Guard PostToolUse hooks ({', '.join(info['matchers'])}) "
+            f"in {info['settings_path']}"
+        )
+        print(f"Command: {info['command']}")
+    if info.get("pre_tool_matchers"):
+        print(
+            f"Installed Zils Approve PreToolUse hooks ({', '.join(info['pre_tool_matchers'])}) "
+            f"in {info['settings_path']}"
+        )
+        print(f"PreToolUse command: {info['pre_tool_command']}")
     print("Inspect activity any time with: zils guard report")
 
 
@@ -249,6 +371,7 @@ def _run_mcp(args) -> None:
             "for example: zils guard mcp -- npx -y @modelcontextprotocol/server-github"
         )
     skip_tools = [t.strip() for t in args.skip_tools.split(",") if t.strip()]
+    skip_gate_tools = [t.strip() for t in args.skip_gate_tools.split(",") if t.strip()]
     rc = guard_mcp.run_mcp_proxy(
         cmd,
         mode=args.mode,
@@ -258,6 +381,11 @@ def _run_mcp(args) -> None:
         skip_tools=skip_tools,
         fail_closed=args.fail_closed,
         timeout=args.timeout,
+        gate_calls=args.gate_calls,
+        approve_model=args.approve_model,
+        approve_threshold=args.approve_threshold,
+        instruction=args.instruction,
+        skip_gate_tools=skip_gate_tools,
     )
     if rc:
         raise SystemExit(rc)
@@ -389,6 +517,20 @@ def run(args) -> None:
             sys.stdout,
             model=args.model,
             threshold=args.threshold,
+            timeout=args.timeout,
+        )
+    elif cmd == "pre-tool":
+        allow_tools = [t.strip() for t in args.allow_tools.split(",") if t.strip()]
+        guard.handle_pre_tool_hook(
+            sys.stdin.read(),
+            sys.stdout,
+            model=args.model,
+            allow_below=args.allow_below,
+            deny_above=args.deny_above,
+            instruction=args.instruction,
+            allow_tools=allow_tools,
+            deny_patterns=args.deny_pattern,
+            fail_closed=args.fail_closed,
             timeout=args.timeout,
         )
     elif cmd == "install":

@@ -169,7 +169,17 @@ def _scan(args):
                 f"{paint(str(len(reviews)), '35')}  "
                 f"{paint('check question and answer shapes, especially multi-select', '2')}"
             )
-            _table([[(f["function"], "1"), (where(f), "2")] for f in reviews], paint)
+            _table(
+                [
+                    [
+                        (f.get("protocol", "decision_api"), "35"),
+                        (f["function"], "1"),
+                        (where(f), "2"),
+                    ]
+                    for f in reviews
+                ],
+                paint,
+            )
         if text:
             hint = "" if args.all else "  (--all to list)"
             print(

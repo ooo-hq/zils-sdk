@@ -15,6 +15,7 @@ dependencies = ["typesafe-sdk==0.7.2", "httpx==0.28.1"]
 [project.optional-dependencies]
 mcp = ["mcp>=1.28,<2"]
 merge = ["numpy>=1.26"]
+pydantic-ai = ["pydantic-ai>=1.0"]
 
 [project.scripts]
 zils = "zils_sdk.cli:main"

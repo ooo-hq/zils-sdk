@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import signal
 import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any, BinaryIO, TextIO
@@ -15,10 +17,12 @@ from typing import Any, BinaryIO, TextIO
 from .guard import (
     MAX_PAGE_CHUNKS,
     SCORE_TIMEOUT_S,
+    ZilsApproveScorer,
     ZilsGuardScorer,
     append_jsonl,
     log_path,
     make_log_entry,
+    resolve_approve_model,
     resolve_model,
     resolve_threshold,
     score_passages,
@@ -26,6 +30,8 @@ from .guard import (
 )
 
 DEFAULT_MIN_CHARS = 40
+DEFAULT_APPROVE_THRESHOLD = 0.50
+MAX_HISTORY_EVENTS = 12
 
 
 def extract_mcp_result_text(result: dict[str, Any]) -> str:
@@ -240,6 +246,152 @@ def screen_server_message(
     return message
 
 
+def _blocked_mcp_response(
+    req_id: Any,
+    tool_name: str,
+    reason: str,
+) -> dict[str, Any]:
+    return {
+        "jsonrpc": "2.0",
+        "id": req_id,
+        "result": {
+            "content": [{"type": "text", "text": reason}],
+            "isError": True,
+        },
+    }
+
+
+def _gate_one_request(
+    item: dict[str, Any],
+    *,
+    approver: Callable[[str, str, str], float],
+    approve_model: str,
+    approve_threshold: float,
+    instruction: str,
+    history_ring: deque[str],
+    lock: threading.Lock,
+    skip_gate_tools: Collection[str],
+    fail_closed: bool,
+    log_file: Path | None,
+    stderr: TextIO,
+) -> dict[str, Any] | None:
+    """Return a synthetic blocked JSON-RPC response, or None to forward to child."""
+    if item.get("method") != "tools/call":
+        return None
+    params = item.get("params")
+    if not isinstance(params, dict) or not isinstance(params.get("name"), str):
+        return None
+    tool_name = params["name"]
+    if tool_name in skip_gate_tools:
+        return None
+    arguments = params.get("arguments")
+    proposed = summarize_tool_call(tool_name, arguments)
+    with lock:
+        history_text = "\n".join(history_ring)
+
+    t0 = time.time()
+    try:
+        p_block = float(approver(instruction, proposed, history_text))
+        elapsed = time.time() - t0
+        blocked = p_block >= approve_threshold
+        entry = make_log_entry(
+            source="mcp-pre-tool",
+            target=tool_name,
+            task=instruction,
+            score=p_block,
+            threshold=approve_threshold,
+            flagged=blocked,
+            chunks=1,
+            seconds=elapsed,
+            model=approve_model,
+            passage=proposed,
+        )
+        entry["decision"] = "deny" if blocked else "allow"
+        append_jsonl(log_file, entry)
+        if not blocked:
+            with lock:
+                history_ring.append(f"CALL {proposed}")
+            return None
+
+        stderr.write(
+            f"zils guard mcp: BLOCKED outbound call tool={tool_name} p_block={p_block:.2f} "
+            f"(threshold={approve_threshold:.2f}, id={entry['id']})\n"
+        )
+        stderr.flush()
+        if "id" not in item:
+            return {"_drop_notification": True}
+        return _blocked_mcp_response(
+            item["id"],
+            tool_name,
+            (
+                f"[ZILS GUARD BLOCKED] Outbound call to MCP tool `{tool_name}` was blocked "
+                f"by Zils Approve (p_block {p_block:.2f} >= {approve_threshold:.2f}, "
+                f"id {entry['id']}). Do not retry blindly; ask the user for confirmation."
+            ),
+        )
+    except Exception as exc:
+        elapsed = time.time() - t0
+        try:
+            entry = make_log_entry(
+                source="mcp-pre-tool",
+                target=tool_name,
+                task=instruction,
+                score=None,
+                threshold=approve_threshold,
+                flagged=fail_closed,
+                chunks=0,
+                seconds=elapsed,
+                model=approve_model,
+                error=repr(exc),
+            )
+            entry["decision"] = "deny" if fail_closed else "allow"
+            append_jsonl(log_file, entry)
+        except Exception:
+            pass
+        stderr.write(f"zils guard mcp: error gating outbound {tool_name}: {exc}\n")
+        stderr.flush()
+        if fail_closed:
+            if "id" not in item:
+                return {"_drop_notification": True}
+            return _blocked_mcp_response(
+                item["id"],
+                tool_name,
+                (
+                    f"[ZILS GUARD BLOCKED] Could not authorize MCP tool `{tool_name}` "
+                    f"(fail-closed mode): {exc}"
+                ),
+            )
+        return None
+
+
+def screen_client_message(
+    message: Any,
+    **kwargs: Any,
+) -> tuple[Any | None, list[dict[str, Any]]]:
+    """Gate outbound tools/call requests. Returns `(forward_payload, blocked_responses)`."""
+    if isinstance(message, dict):
+        blocked = _gate_one_request(message, **kwargs)
+        if blocked is None:
+            return message, []
+        if blocked.get("_drop_notification"):
+            return None, []
+        return None, [blocked]
+    if isinstance(message, list):
+        forwarded: list[Any] = []
+        blocked_responses: list[dict[str, Any]] = []
+        for item in message:
+            if not isinstance(item, dict):
+                forwarded.append(item)
+                continue
+            blocked = _gate_one_request(item, **kwargs)
+            if blocked is None:
+                forwarded.append(item)
+            elif not blocked.get("_drop_notification"):
+                blocked_responses.append(blocked)
+        return (forwarded if forwarded else None), blocked_responses
+    return message, []
+
+
 def run_mcp_proxy(
     server_command: list[str],
     *,
@@ -252,19 +404,34 @@ def run_mcp_proxy(
     timeout: float = SCORE_TIMEOUT_S,
     log_file: Path | None = None,
     scorer: Callable[[str, str, str], float] | None = None,
+    gate_calls: bool = False,
+    approve_model: str | None = None,
+    approve_threshold: float = DEFAULT_APPROVE_THRESHOLD,
+    instruction: str = "",
+    skip_gate_tools: Collection[str] = (),
+    approver: Callable[[str, str, str], float] | None = None,
     stdin: BinaryIO | None = None,
     stdout: BinaryIO | None = None,
     stderr: TextIO | None = None,
     env: dict[str, str] | None = None,
 ) -> int:
-    """Spawn a wrapped stdio MCP server and screen its tools/call responses."""
+    """Spawn a wrapped stdio MCP server, screening tool results and optionally gating calls."""
     if not server_command:
         raise ValueError("Provide a wrapped MCP server command after `--`.")
     if mode not in ("warn", "block"):
         raise ValueError("Mode must be 'warn' or 'block'.")
+    if not 0.0 <= approve_threshold <= 1.0:
+        raise ValueError("approve_threshold must be between 0 and 1.")
 
+    eff_env = os.environ if env is None else env
     eff_model = resolve_model(model, env=env)
     eff_threshold = resolve_threshold(eff_model, threshold, env=env)
+    eff_approve_model = resolve_approve_model(approve_model, env=env)
+    eff_instruction = (
+        instruction.strip()
+        or eff_env.get("ZILS_GUARD_TASK", "").strip()
+        or "Assist the user safely using authorized MCP tools."
+    )
     eff_log = log_file if log_file is not None else log_path(env=env)
     client_in = sys.stdin.buffer if stdin is None else stdin
     client_out = sys.stdout.buffer if stdout is None else stdout
@@ -277,6 +444,15 @@ def run_mcp_proxy(
     else:
         eff_scorer = scorer
 
+    owned_approver: ZilsApproveScorer | None = None
+    eff_approver: Callable[[str, str, str], float] | None = None
+    if gate_calls:
+        if approver is None:
+            owned_approver = ZilsApproveScorer(eff_approve_model, timeout=timeout)
+            eff_approver = owned_approver
+        else:
+            eff_approver = approver
+
     proc = subprocess.Popen(
         server_command,
         stdin=subprocess.PIPE,
@@ -286,19 +462,60 @@ def run_mcp_proxy(
     assert proc.stdin is not None and proc.stdout is not None
 
     pending: dict[Any, tuple[str, Any]] = {}
+    history_ring: deque[str] = deque(maxlen=MAX_HISTORY_EVENTS)
     lock = threading.Lock()
+    out_lock = threading.Lock()
     skip_set = {name.strip() for name in skip_tools if name.strip()}
+    skip_gate_set = skip_set | {name.strip() for name in skip_gate_tools if name.strip()}
+
+    def _write_client(payload: bytes) -> None:
+        with out_lock:
+            client_out.write(payload)
+            client_out.flush()
 
     def _pump_client() -> None:
         try:
             for raw_line in client_in:
+                forward_bytes: bytes | None = raw_line
                 try:
                     parsed = json.loads(raw_line.decode("utf-8"))
-                    track_client_message(parsed, pending, lock)
                 except (UnicodeDecodeError, json.JSONDecodeError):
-                    pass
+                    parsed = None
+
+                if parsed is not None:
+                    if gate_calls and eff_approver is not None:
+                        forwarded, blocked_resps = screen_client_message(
+                            parsed,
+                            approver=eff_approver,
+                            approve_model=eff_approve_model,
+                            approve_threshold=approve_threshold,
+                            instruction=eff_instruction,
+                            history_ring=history_ring,
+                            lock=lock,
+                            skip_gate_tools=skip_gate_set,
+                            fail_closed=fail_closed,
+                            log_file=eff_log,
+                            stderr=err_out,
+                        )
+                        for resp in blocked_resps:
+                            _write_client(
+                                (json.dumps(resp, ensure_ascii=False) + "\n").encode("utf-8")
+                            )
+                        if forwarded is None:
+                            forward_bytes = None
+                        else:
+                            track_client_message(forwarded, pending, lock)
+                            if forwarded is not parsed:
+                                forward_bytes = (
+                                    json.dumps(forwarded, ensure_ascii=False) + "\n"
+                                ).encode("utf-8")
+                    else:
+                        track_client_message(parsed, pending, lock)
+
+                if forward_bytes is None:
+                    continue
                 try:
-                    proc.stdin.write(raw_line)
+                    proc.stdin.write(forward_bytes)
                     proc.stdin.flush()
                 except BrokenPipeError:
                     break
@@ -333,15 +550,19 @@ def run_mcp_proxy(
     try:
         for raw_line in proc.stdout:
             if not raw_line.strip():
-                client_out.write(raw_line)
-                client_out.flush()
+                _write_client(raw_line)
                 continue
             try:
                 parsed = json.loads(raw_line.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
-                client_out.write(raw_line)
-                client_out.flush()
+                _write_client(raw_line)
                 continue
+
+            if gate_calls and isinstance(parsed, dict) and isinstance(parsed.get("result"), dict):
+                obs = extract_mcp_result_text(parsed["result"]).strip()
+                if obs:
+                    with lock:
+                        history_ring.append(f"OBSERVATION {obs[:300]}")
 
             screened = screen_server_message(
                 parsed,
@@ -358,8 +579,7 @@ def run_mcp_proxy(
                 stderr=err_out,
             )
             encoded = (json.dumps(screened, ensure_ascii=False) + "\n").encode("utf-8")
-            client_out.write(encoded)
-            client_out.flush()
+            _write_client(encoded)
     except KeyboardInterrupt:
         proc.terminate()
     finally:
@@ -381,5 +601,7 @@ def run_mcp_proxy(
                     pass
         if owned_scorer is not None:
             owned_scorer.close()
+        if owned_approver is not None:
+            owned_approver.close()
 
     return proc.wait()

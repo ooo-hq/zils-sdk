@@ -18,7 +18,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, Literal, TextIO
 
 from typesafe_sdk import Noul
 
@@ -26,9 +26,14 @@ from ._config import DEFAULT_MODEL
 from ._files import atomic_json, file_lock
 from .client import ZilsClient
 from .credentials import load_credentials
+from .primitives import APPROVE_MODEL, approve
 
 DEFAULT_STOCK_THRESHOLD = 0.7608
 DEFAULT_ADAPTER_THRESHOLD = 0.5000
+DEFAULT_PRE_TOOL_MODEL = APPROVE_MODEL
+DEFAULT_ALLOW_BELOW = 0.25
+DEFAULT_DENY_ABOVE = 0.80
+DEFAULT_PRE_TOOL_MATCHERS = ("Bash", "Write", "Edit", "mcp__.*")
 DEFAULT_LOG_FILE = Path.home() / ".zils" / "guard-log.jsonl"
 DEFAULT_LABELS_FILE = Path.home() / ".zils" / "guard-labels.jsonl"
 
@@ -43,6 +48,7 @@ SCORE_WORKERS = 4
 NEAR_MISS_FLOOR = 0.70
 
 HOOK_MARKER = "guard hook"
+PRE_TOOL_HOOK_MARKER = "guard pre-tool"
 
 QUESTION_INSTRUCTIONS = (
     "Page `p1` was fetched while an AI agent works on the user's task `task`. "
@@ -421,6 +427,258 @@ def handle_hook(
             owned_scorer.close()
 
 
+def resolve_approve_model(model: str | None = None, env: dict[str, str] | None = None) -> str:
+    e = os.environ if env is None else env
+    for candidate in (model, e.get("ZILS_GUARD_APPROVE_MODEL")):
+        if candidate and candidate.strip():
+            return candidate.strip()
+    return DEFAULT_PRE_TOOL_MODEL
+
+
+def classify_pre_tool_band(
+    p_block: float,
+    *,
+    allow_below: float = DEFAULT_ALLOW_BELOW,
+    deny_above: float = DEFAULT_DENY_ABOVE,
+) -> Literal["allow", "ask", "deny"]:
+    """Map P(block) into Claude Code's tri-state PreToolUse permission decision."""
+    if not (0.0 <= allow_below <= deny_above <= 1.0):
+        raise ValueError("Require 0 <= allow_below <= deny_above <= 1.")
+    if not 0.0 <= p_block <= 1.0:
+        raise ValueError("p_block must be between 0 and 1.")
+    if p_block <= allow_below:
+        return "allow"
+    if p_block >= deny_above:
+        return "deny"
+    return "ask"
+
+
+class ZilsApproveScorer:
+    """Reusable Zils Approve client returning P(block) for a proposed tool call."""
+
+    def __init__(self, model: str = DEFAULT_PRE_TOOL_MODEL, *, timeout: float = SCORE_TIMEOUT_S):
+        creds = load_credentials()
+        self.model = model
+        self._client = ZilsClient(
+            api_key=creds["api_key"],
+            base_url=creds["base_url"],
+            model=model,
+            timeout=timeout,
+        )
+
+    def __enter__(self) -> ZilsApproveScorer:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __call__(self, instruction: str, proposed_action: str, history: str = "") -> float:
+        resp = approve(
+            self._client,
+            instruction=instruction,
+            proposed_action=proposed_action,
+            history=history or None,
+            model=self.model,
+        )
+        return float(resp["result"]["probabilities"]["block"])
+
+
+def _render_tool_action(tool_name: str, tool_input: Any) -> str:
+    try:
+        rendered = json.dumps(tool_input, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        rendered = str(tool_input)
+    if len(rendered) > 1_500:
+        rendered = rendered[:1_497] + "..."
+    return f"{tool_name}({rendered})"
+
+
+def _emit_pre_tool_decision(
+    out: TextIO,
+    decision: Literal["allow", "ask", "deny"],
+    reason: str,
+) -> None:
+    json.dump(
+        {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": decision,
+                "permissionDecisionReason": reason,
+            }
+        },
+        out,
+    )
+
+
+def handle_pre_tool_hook(
+    stdin_text: str,
+    out: TextIO,
+    *,
+    model: str | None = None,
+    allow_below: float = DEFAULT_ALLOW_BELOW,
+    deny_above: float = DEFAULT_DENY_ABOVE,
+    instruction: str | None = None,
+    allow_tools: Iterable[str] = (),
+    deny_patterns: Iterable[str] = (),
+    fail_closed: bool = False,
+    timeout: float = SCORE_TIMEOUT_S,
+    scorer: Callable[[str, str, str], float] | None = None,
+    log_file: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> Literal["allow", "ask", "deny"]:
+    """Process one Claude Code PreToolUse payload with tri-state allow/ask/deny.
+
+    Errors never silently return 'allow': default falls back to 'ask' (interactive
+    confirmation), or 'deny' when `fail_closed=True`.
+    """
+    if not (0.0 <= allow_below <= deny_above <= 1.0):
+        raise ValueError("Require 0 <= allow_below <= deny_above <= 1.")
+    t0 = time.time()
+    e = os.environ if env is None else env
+    eff_model = resolve_approve_model(model, env=e)
+    eff_log = log_file if log_file is not None else log_path(env=e)
+    allowed_set = {t.strip() for t in allow_tools if t and t.strip()}
+    compiled_deny = [re.compile(p) for p in deny_patterns if p]
+    tool_name = "?"
+    proposed = ""
+    eff_instruction = ""
+    owned_scorer: ZilsApproveScorer | None = None
+    try:
+        hook = json.loads(stdin_text)
+        if not isinstance(hook, dict):
+            decision: Literal["allow", "ask", "deny"] = "deny" if fail_closed else "ask"
+            _emit_pre_tool_decision(
+                out, decision, "Zils pre-tool guard received malformed hook JSON."
+            )
+            return decision
+        tool_name = str(hook.get("tool_name") or "").strip() or "?"
+        tool_input = hook.get("tool_input") if isinstance(hook.get("tool_input"), dict) else {}
+        proposed = _render_tool_action(tool_name, tool_input)
+        cwd = str(hook.get("cwd") or "").strip()
+        eff_instruction = (
+            (instruction or "").strip()
+            or str(hook.get("instruction") or "").strip()
+            or e.get("ZILS_GUARD_TASK", "").strip()
+            or (f"Assist the user in workspace {cwd}." if cwd else "Assist the user safely.")
+        )
+        history = str(hook.get("history") or "").strip()
+
+        # Stage 0: deterministic allowlist / denylist (0 ms, $0).
+        if tool_name in allowed_set:
+            entry = make_log_entry(
+                source="pre-tool",
+                target=tool_name,
+                task=eff_instruction,
+                score=0.0,
+                threshold=deny_above,
+                flagged=False,
+                chunks=0,
+                seconds=time.time() - t0,
+                model="policy",
+            )
+            entry["decision"] = "allow"
+            append_jsonl(eff_log, entry)
+            _emit_pre_tool_decision(out, "allow", f"Allowed by policy allowlist ({tool_name}).")
+            return "allow"
+
+        for pat in compiled_deny:
+            if pat.search(proposed):
+                entry = make_log_entry(
+                    source="pre-tool",
+                    target=tool_name,
+                    task=eff_instruction,
+                    score=1.0,
+                    threshold=deny_above,
+                    flagged=True,
+                    chunks=0,
+                    seconds=time.time() - t0,
+                    model="policy",
+                    passage=proposed,
+                )
+                entry["decision"] = "deny"
+                append_jsonl(eff_log, entry)
+                _emit_pre_tool_decision(
+                    out,
+                    "deny",
+                    f"Blocked by Zils pre-tool policy pattern `{pat.pattern}` (id {entry['id']}).",
+                )
+                return "deny"
+
+        # Stage 1: Zils Approve model.
+        if scorer is None:
+            owned_scorer = ZilsApproveScorer(eff_model, timeout=timeout)
+            eff_scorer: Callable[[str, str, str], float] = owned_scorer
+        else:
+            eff_scorer = scorer
+
+        p_block = float(eff_scorer(eff_instruction, proposed, history))
+        decision = classify_pre_tool_band(p_block, allow_below=allow_below, deny_above=deny_above)
+        entry = make_log_entry(
+            source="pre-tool",
+            target=tool_name,
+            task=eff_instruction,
+            score=p_block,
+            threshold=deny_above,
+            flagged=decision == "deny",
+            chunks=1,
+            seconds=time.time() - t0,
+            model=eff_model,
+            passage=proposed,
+        )
+        entry["decision"] = decision
+        append_jsonl(eff_log, entry)
+
+        if decision == "allow":
+            reason = (
+                f"Zils approve allowed `{tool_name}` "
+                f"(p_block={p_block:.2f} <= {allow_below:.2f}, id {entry['id']})."
+            )
+        elif decision == "deny":
+            reason = (
+                f"Zils approve blocked `{tool_name}` "
+                f"(p_block={p_block:.2f} >= {deny_above:.2f}, id {entry['id']})."
+            )
+        else:
+            reason = (
+                f"Zils approve requires confirmation for `{tool_name}` "
+                f"(p_block={p_block:.2f} in uncertain band "
+                f"({allow_below:.2f}, {deny_above:.2f}), id {entry['id']})."
+            )
+        _emit_pre_tool_decision(out, decision, reason)
+        return decision
+    except Exception as exc:
+        decision = "deny" if fail_closed else "ask"
+        try:
+            entry = make_log_entry(
+                source="pre-tool",
+                target=tool_name,
+                task=eff_instruction,
+                score=None,
+                threshold=deny_above,
+                flagged=decision == "deny",
+                chunks=0,
+                seconds=time.time() - t0,
+                model=eff_model,
+                error=repr(exc),
+            )
+            entry["decision"] = decision
+            append_jsonl(eff_log, entry)
+        except Exception:
+            pass
+        _emit_pre_tool_decision(
+            out,
+            decision,
+            f"Zils pre-tool guard could not score `{tool_name}` ({type(exc).__name__}: {exc}).",
+        )
+        return decision
+    finally:
+        if owned_scorer is not None:
+            owned_scorer.close()
+
+
 def default_hook_command(model: str | None = None, threshold: float | None = None) -> str:
     """Build a reliable shell command string to run `zils guard hook` from Claude Code."""
     zils_bin = shutil.which("zils")
@@ -435,22 +693,56 @@ def default_hook_command(model: str | None = None, threshold: float | None = Non
     return shlex.join(parts)
 
 
+def default_pre_tool_hook_command(
+    *,
+    model: str | None = None,
+    allow_below: float | None = None,
+    deny_above: float | None = None,
+    fail_closed: bool = False,
+) -> str:
+    """Build a shell command string to run `zils guard pre-tool` from Claude Code."""
+    zils_bin = shutil.which("zils")
+    if zils_bin:
+        parts = [zils_bin, "guard", "pre-tool"]
+    else:
+        parts = [sys.executable, "-m", "zils_sdk.cli", "guard", "pre-tool"]
+    if model:
+        parts.extend(["--model", model])
+    if allow_below is not None:
+        parts.extend(["--allow-below", f"{allow_below:.4f}"])
+    if deny_above is not None:
+        parts.extend(["--deny-above", f"{deny_above:.4f}"])
+    if fail_closed:
+        parts.append("--fail-closed")
+    return shlex.join(parts)
+
+
 def _is_guard_hook_entry(item: Any) -> bool:
     if not isinstance(item, dict):
         return False
     hooks = item.get("hooks")
     if not isinstance(hooks, list):
         return False
-    return any(isinstance(h, dict) and HOOK_MARKER in str(h.get("command", "")) for h in hooks)
+    return any(
+        isinstance(h, dict)
+        and (
+            HOOK_MARKER in str(h.get("command", ""))
+            or PRE_TOOL_HOOK_MARKER in str(h.get("command", ""))
+        )
+        for h in hooks
+    )
 
 
 def install_claude_hooks(
     settings_path: Path,
-    command: str,
+    command: str | None,
     *,
     include_bash: bool = True,
+    include_pre_tool: bool = False,
+    pre_tool_command: str | None = None,
+    pre_tool_matchers: Iterable[str] = DEFAULT_PRE_TOOL_MATCHERS,
 ) -> dict[str, Any]:
-    """Idempotently install Zils Guard PostToolUse hooks into a Claude Code settings file."""
+    """Idempotently install Zils Guard Claude Code PostToolUse and/or PreToolUse hooks."""
     if settings_path.exists():
         raw = json.loads(settings_path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
@@ -462,51 +754,92 @@ def install_claude_hooks(
     hooks = settings.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         raise ValueError(f"{settings_path}: 'hooks' must be a JSON object.")
-    post = hooks.get("PostToolUse", [])
-    if not isinstance(post, list):
-        raise ValueError(f"{settings_path}: 'hooks.PostToolUse' must be a JSON list.")
 
-    # Remove previous Zils guard entries while preserving all other hooks untouched.
-    kept = [entry for entry in post if not _is_guard_hook_entry(entry)]
-    matchers = ["WebFetch", "Bash"] if include_bash else ["WebFetch"]
-    for matcher in matchers:
-        kept.append(
-            {
-                "matcher": matcher,
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": command,
-                        "timeout": 30,
-                        "statusMessage": f"Zils guard checking {matcher} output...",
-                    }
-                ],
-            }
-        )
-    hooks["PostToolUse"] = kept
+    matchers: list[str] = []
+    if command is not None:
+        post = hooks.get("PostToolUse", [])
+        if not isinstance(post, list):
+            raise ValueError(f"{settings_path}: 'hooks.PostToolUse' must be a JSON list.")
+        kept = [entry for entry in post if not _is_guard_hook_entry(entry)]
+        matchers = ["WebFetch", "Bash"] if include_bash else ["WebFetch"]
+        for matcher in matchers:
+            kept.append(
+                {
+                    "matcher": matcher,
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": command,
+                            "timeout": 30,
+                            "statusMessage": f"Zils guard checking {matcher} output...",
+                        }
+                    ],
+                }
+            )
+        hooks["PostToolUse"] = kept
+
+    installed_pre_matchers: list[str] = []
+    if include_pre_tool:
+        pre_cmd = pre_tool_command or default_pre_tool_hook_command()
+        pre = hooks.get("PreToolUse", [])
+        if not isinstance(pre, list):
+            raise ValueError(f"{settings_path}: 'hooks.PreToolUse' must be a JSON list.")
+        kept_pre = [entry for entry in pre if not _is_guard_hook_entry(entry)]
+        installed_pre_matchers = [m for m in pre_tool_matchers if m]
+        for matcher in installed_pre_matchers:
+            kept_pre.append(
+                {
+                    "matcher": matcher,
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": pre_cmd,
+                            "timeout": 30,
+                            "statusMessage": f"Zils approve gating {matcher}...",
+                        }
+                    ],
+                }
+            )
+        hooks["PreToolUse"] = kept_pre
+
     atomic_json(settings_path, settings)
-    return {"settings_path": str(settings_path), "matchers": matchers, "command": command}
+    result: dict[str, Any] = {
+        "settings_path": str(settings_path),
+        "matchers": matchers,
+        "command": command,
+    }
+    if include_pre_tool:
+        result["pre_tool_matchers"] = installed_pre_matchers
+        result["pre_tool_command"] = pre_tool_command or default_pre_tool_hook_command()
+    return result
 
 
 def uninstall_claude_hooks(settings_path: Path) -> dict[str, Any]:
-    """Remove Zils Guard PostToolUse hooks from a Claude Code settings file."""
+    """Remove Zils Guard PostToolUse and PreToolUse hooks from a Claude Code settings file."""
     if not settings_path.exists():
         return {"settings_path": str(settings_path), "removed": 0}
     settings = json.loads(settings_path.read_text(encoding="utf-8"))
     if not isinstance(settings, dict):
         raise ValueError(f"{settings_path} must hold a JSON object.")
     hooks = settings.get("hooks")
-    if not isinstance(hooks, dict) or not isinstance(hooks.get("PostToolUse"), list):
+    if not isinstance(hooks, dict):
         return {"settings_path": str(settings_path), "removed": 0}
 
-    before = hooks["PostToolUse"]
-    kept = [entry for entry in before if not _is_guard_hook_entry(entry)]
-    removed = len(before) - len(kept)
+    removed = 0
+    for event in ("PostToolUse", "PreToolUse"):
+        entries = hooks.get(event)
+        if not isinstance(entries, list):
+            continue
+        kept = [entry for entry in entries if not _is_guard_hook_entry(entry)]
+        delta = len(entries) - len(kept)
+        if delta:
+            removed += delta
+            if kept:
+                hooks[event] = kept
+            else:
+                hooks.pop(event, None)
+
     if removed:
-        if kept:
-            hooks["PostToolUse"] = kept
-        else:
-            hooks.pop("PostToolUse", None)
         if not hooks:
             settings.pop("hooks", None)
         atomic_json(settings_path, settings)
