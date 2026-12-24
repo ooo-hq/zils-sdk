@@ -36,6 +36,7 @@ from .middleware import (
 )
 from .primitives import (
     APPROVE_MODEL,
+    CLARIFY_MODEL,
     COMMIT_MODEL,
     MAX_FIRST_ERROR_STEPS,
     MAX_KEEP_ITEMS,
@@ -85,7 +86,7 @@ from .supersession import (
     supersession,
 )
 
-__version__ = "0.4.33"
+__version__ = "0.4.34"
 __all__ = [
     "APIError",
     "APPROVE_MODEL",
@@ -94,6 +95,7 @@ __all__ = [
     "ApproveResponse",
     "ApproveResult",
     "AsyncZilsClient",
+    "CLARIFY_MODEL",
     "COMMIT_MODEL",
     "CascadeMetric",
     "CascadeResult",

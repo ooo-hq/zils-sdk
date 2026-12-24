@@ -8,6 +8,7 @@ export const MAX_KEEP_ITEMS = 64;
 export const APPROVE_MODEL = 'zils-approve';
 export const VERIFY_MODEL = 'zils-verify';
 export const COMMIT_MODEL = 'zils-commit';
+export const CLARIFY_MODEL = 'zils-clarify';
 
 const DEFAULT_SHARED_MODEL = 'zils-shared';
 
@@ -435,7 +436,7 @@ export async function clarify(
     state,
     'clarify',
     question,
-    request.model,
+    resolvePrimitiveModel(client, request.model, CLARIFY_MODEL),
     options,
     'Clarify',
   );

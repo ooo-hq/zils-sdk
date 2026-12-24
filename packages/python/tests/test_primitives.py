@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from zils_sdk import (
     APPROVE_MODEL,
+    CLARIFY_MODEL,
     COMMIT_MODEL,
     MAX_FIRST_ERROR_STEPS,
     MAX_KEEP_ITEMS,
@@ -526,6 +527,16 @@ class HostedDefaultRoutingTests(unittest.TestCase):
         )
         commit(com_c, text="Cap flights at $600.")
         self.assertEqual(com_c.calls[0][2], {"model": COMMIT_MODEL})
+
+        cla_c = _FakeClient(
+            lambda s, q: {"clarify": _choice_answer("act", {"act": 0.92, "ask": 0.08})}
+        )
+        clarify(cla_c, reply="Yes, book the 2pm slot.", question="Confirm 2pm?")
+        self.assertEqual(cla_c.calls[0][2], {"model": CLARIFY_MODEL})
+        clarify(
+            cla_c, reply="Yes, book the 2pm slot.", question="Confirm 2pm?", model="zils-shared"
+        )
+        self.assertEqual(cla_c.calls[1][2], {"model": "zils-shared"})
 
         # Typed 4-way commit stays on client default rather than binary zils-commit
         typed_c = _FakeClient(
