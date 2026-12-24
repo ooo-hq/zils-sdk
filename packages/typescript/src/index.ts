@@ -8,6 +8,14 @@ import { prepareRank, rankAnswers, type RankRequest, type RankResult } from './r
 export type { RankRequest, RankResult, RankedItem } from './ranking.js';
 export { record } from './fit.js';
 export {
+  cascade,
+  type CascadeFallback,
+  type CascadeMetric,
+  type CascadeRequest,
+  type CascadeResult,
+  type CascadeSource,
+} from './cascade.js';
+export {
   MAX_SUPERSESSION_RECORDS,
   supersession,
   type SupersessionAction,

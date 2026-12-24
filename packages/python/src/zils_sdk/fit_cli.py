@@ -105,6 +105,58 @@ def add_parser(subparsers):
     )
     run.add_argument("--timeout", type=float, default=60)
     run.add_argument("--json", action="store_true", help="Write the report as JSON to stdout")
+    imp = commands.add_parser(
+        "import",
+        help="Import logged traces from LangSmith, Braintrust, S3, or JSONL into fit-log.jsonl",
+    )
+    imp.add_argument(
+        "--from",
+        dest="source",
+        required=True,
+        choices=("langsmith", "braintrust", "s3", "jsonl"),
+        help="Trace source format or API",
+    )
+    imp.add_argument(
+        "--input",
+        dest="input_path",
+        help="Local JSON/JSONL file or folder, or s3://bucket/prefix URI",
+    )
+    imp.add_argument(
+        "--project",
+        help="LangSmith or Braintrust project name/ID (reads API key from env)",
+    )
+    imp.add_argument(
+        "--question",
+        help="Question name to assign when records do not include a 'question' field",
+    )
+    imp.add_argument(
+        "--state-field",
+        help="Dotted field path for input state (e.g. inputs.ticket)",
+    )
+    imp.add_argument(
+        "--answer-field",
+        help="Dotted field path for logged answer (e.g. outputs.team)",
+    )
+    imp.add_argument(
+        "--feedback-key",
+        help="Feedback/annotation key to extract as ground-truth answer",
+    )
+    imp.add_argument("--endpoint", help="Override LangSmith or Braintrust API base URL")
+    imp.add_argument(
+        "--output",
+        type=Path,
+        default=Path("fit-log.jsonl"),
+        help="Destination fit log path (default fit-log.jsonl)",
+    )
+    imp.add_argument("--limit", type=int, default=1000, help="Maximum records to read (1000)")
+    imp.add_argument("--timeout", type=float, default=30)
+    imp.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Replace --output instead of appending",
+    )
+    imp.add_argument("--dry-run", action="store_true", help="Count importable rows without writing")
+    imp.add_argument("--json", action="store_true", help="Write the import summary as JSON")
 
 
 def painter(stream):
@@ -360,9 +412,43 @@ def _train(args):
     )
 
 
+def _import(args):
+    from .fit_import import import_records
+
+    summary = import_records(
+        source=args.source,
+        input_path=args.input_path,
+        project=args.project,
+        question=args.question,
+        state_field=args.state_field,
+        answer_field=args.answer_field,
+        feedback_key=args.feedback_key,
+        endpoint=args.endpoint,
+        output=args.output,
+        limit=args.limit,
+        timeout=args.timeout,
+        overwrite=args.overwrite,
+        dry_run=args.dry_run,
+    )
+    if args.json:
+        print(json.dumps(summary, indent=2))
+        return
+    verb = "Would import" if summary["dry_run"] else "Imported"
+    print(
+        f"{verb} {summary['imported']} of {summary['read']} record(s) from {summary['source']} "
+        f"into {summary['output']} ({summary['skipped']} skipped)."
+    )
+    if summary["questions"]:
+        parts = ", ".join(f"{name}={count}" for name, count in sorted(summary["questions"].items()))
+        print(f"Questions: {parts}")
+
+
 def run(args):
     if args.fit_command == "train":
         _train(args)
+        return
+    if args.fit_command == "import":
+        _import(args)
         return
     if args.fit_command == "agent":
         _agent(args)
