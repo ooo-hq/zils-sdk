@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   APPROVE_MODEL,
+  CLARIFY_MODEL,
   COMMIT_MODEL,
   MAX_FIRST_ERROR_STEPS,
   MAX_KEEP_ITEMS,
@@ -345,6 +346,18 @@ test('hosted primitive defaults apply on zils-shared clients and respect explici
   }));
   await commit(comClient, { text: 'Cap flights at $600.' });
   assert.equal(comClient.seen[0].request.model, COMMIT_MODEL);
+
+  const claClient = makeFakeClient(() => ({
+    clarify: choiceResponse('act', { act: 0.92, ask: 0.08 }),
+  }));
+  await clarify(claClient, { reply: 'Yes, book 2pm.', question: 'Confirm 2pm?' });
+  assert.equal(claClient.seen[0].request.model, CLARIFY_MODEL);
+  await clarify(claClient, {
+    reply: 'Yes, book 2pm.',
+    question: 'Confirm 2pm?',
+    model: 'zils-shared',
+  });
+  assert.equal(claClient.seen[1].request.model, 'zils-shared');
 
   const typedClient = makeFakeClient(() => ({
     commit: choiceResponse('standing_rule', {

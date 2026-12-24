@@ -14,6 +14,7 @@ import {
   APPROVE_MODEL,
   VERIFY_MODEL,
   COMMIT_MODEL,
+  CLARIFY_MODEL,
   guardTool,
   guardOutput,
   createPrimitiveMiddleware,
@@ -115,7 +116,7 @@ async function typed(client: ZilsClient) {
   // @ts-expect-error Verify requires evidence.
   verify(client, { claim: 'Q4 revenue was $4.2M.' });
 
-  const defaultModels: string[] = [APPROVE_MODEL, VERIFY_MODEL, COMMIT_MODEL, client.defaultModel];
+  const defaultModels: string[] = [APPROVE_MODEL, VERIFY_MODEL, COMMIT_MODEL, CLARIFY_MODEL, client.defaultModel];
   const guardedFn = guardTool(client, async (args: { to: string }) => args.to, {
     name: 'send_email',
     instruction: 'Summarize inbox',

@@ -27,6 +27,7 @@ MAX_KEEP_ITEMS = 64
 APPROVE_MODEL = "zils-approve"
 VERIFY_MODEL = "zils-verify"
 COMMIT_MODEL = "zils-commit"
+CLARIFY_MODEL = "zils-clarify"
 
 CommitGranularity = Literal["exchange", "session"]
 CommitAction = Literal["commit", "skip"]
@@ -483,7 +484,8 @@ def clarify(
     state, choice_q, clean_threshold = _prepare_clarify(
         reply, question, domain, proposed_action, threshold
     )
-    response = client.system_one(state=state, questions={"clarify": choice_q}, **options)
+    resolved = _with_default_model(client, options, CLARIFY_MODEL)
+    response = client.system_one(state=state, questions={"clarify": choice_q}, **resolved)
     return _parse_clarify(state, choice_q, response, clean_threshold)
 
 
@@ -501,7 +503,8 @@ async def async_clarify(
     state, choice_q, clean_threshold = _prepare_clarify(
         reply, question, domain, proposed_action, threshold
     )
-    response = await client.system_one(state=state, questions={"clarify": choice_q}, **options)
+    resolved = _with_default_model(client, options, CLARIFY_MODEL)
+    response = await client.system_one(state=state, questions={"clarify": choice_q}, **resolved)
     return _parse_clarify(state, choice_q, response, clean_threshold)
 
 

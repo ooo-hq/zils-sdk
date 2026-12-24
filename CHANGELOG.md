@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.34 — 2026-12-23
+
+- Routed `clarify` / `async_clarify` to the hosted calibrated `zils-clarify`
+  (`CLARIFY_MODEL`) primitive by default on standard `zils-shared` clients,
+  preserving explicit `model` overrides and custom client defaults.
+- Added `@zils/ai-sdk` (`packages/ai-sdk`), a Vercel AI SDK v4 decision model
+  provider implementing `Experimental_DecisionModelV4` for `experimental_decide`
+  (`examples/vercel-ai-sdk/`).
+- Added optional LangChain `ZilsClassifier` (`zils_sdk.langchain` and
+  `zils-sdk[langchain]` extra for `langchain-core>=1.8.0`, with native sync/async
+  `BaseDecisionModel` and LangSmith tracing, plus `examples/langchain/`).
+- Added `zils fit import` to import logged decision traces and annotations from
+  LangSmith, Braintrust, S3, and JSONL into `fit-log.jsonl`.
+- Added direct-API confidence-gated abstention and fallback helper `cascade` /
+  `async_cascade` (`abstain_below` / `abstainBelow`) in Python and TypeScript.
+- Added optional Pydantic AI integration helpers (`zils_sdk.pydantic_ai` and
+  `zils-sdk[pydantic-ai]` extra) plus recipes in `examples/pydantic-ai/`.
+- Added Claude Code `PreToolUse` tri-state `allow`/`ask`/`deny` gating
+  (`zils guard pre-tool` and `zils guard install --pre-tool`) backed by
+  `zils-approve`, plus outbound MCP `tools/call` gating (`zils guard mcp --gate-calls`).
+- Added decision-API protocol classification (`openrouter_v1`, `openai_v1`,
+  `typesafe_systemone`, etc.) to `zils fit scan` review hits.
+- Added an end-to-end support agent workflow example (`examples/support-agent-workflow/`).
+
 ## 0.4.33 — 2026-12-21
 
 - Fit scan and MCP now report decision API hints as `review` instead of

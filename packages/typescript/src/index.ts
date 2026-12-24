@@ -28,6 +28,7 @@ export {
 } from './supersession.js';
 export {
   APPROVE_MODEL,
+  CLARIFY_MODEL,
   COMMIT_MODEL,
   MAX_FIRST_ERROR_STEPS,
   MAX_KEEP_ITEMS,
