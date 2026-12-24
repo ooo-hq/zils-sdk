@@ -13,6 +13,7 @@ license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 dependencies = ["typesafe-sdk==0.7.2", "httpx==0.28.1"]
 
 [project.optional-dependencies]
+langchain = ["langchain-core>=1.8.0"]
 mcp = ["mcp>=1.28,<2"]
 merge = ["numpy>=1.26"]
 pydantic-ai = ["pydantic-ai>=1.0"]
