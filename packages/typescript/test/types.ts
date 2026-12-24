@@ -1,5 +1,6 @@
 import {
   ZilsClient,
+  cascade,
   noul,
   choice,
   score,
@@ -126,9 +127,24 @@ async function typed(client: ZilsClient) {
     evidence: 'Q4 was $4.2M',
   });
   const outOk: boolean = outRes.verified;
+  const cas = await cascade(client, {
+    state: 'Refund please',
+    questions: {
+      refund: noul('Refund?'),
+      team: choice('Team?', { billing: null, support: null }),
+    },
+    abstainBelow: { refund: 0.85 },
+    fallback: async () => 'escalate',
+  });
+  const casSource: 'zils' | 'fallback' | 'abstained' = cas.source;
+  const casTeam: 'billing' | 'support' = cas.zilsResponse.answers.team.choice;
+  const casFb: string | undefined = cas.fallbackResult;
   void ToolBlockedError;
   void UnverifiedOutputError;
   void guardOutput;
+  void casSource;
+  void casTeam;
+  void casFb;
 
   return {
     probability, label, billable, index, relativeStrength, grouped,

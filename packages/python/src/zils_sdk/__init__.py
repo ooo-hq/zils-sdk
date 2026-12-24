@@ -20,6 +20,7 @@ from typesafe_sdk import (
 )
 
 from ._ranking import RankedItem
+from .cascade import CascadeMetric, CascadeResult, CascadeSource, async_cascade, cascade
 from .client import AsyncZilsClient, RankResult, SystemOneResponse, Usage, ZilsClient
 from .fit import record
 from .middleware import (
@@ -94,6 +95,9 @@ __all__ = [
     "ApproveResult",
     "AsyncZilsClient",
     "COMMIT_MODEL",
+    "CascadeMetric",
+    "CascadeResult",
+    "CascadeSource",
     "Choice",
     "ChoiceAnswer",
     "ClarifyAction",
@@ -147,6 +151,7 @@ __all__ = [
     "ZilsError",
     "approve",
     "async_approve",
+    "async_cascade",
     "async_clarify",
     "async_commit",
     "async_first_error",
@@ -155,6 +160,7 @@ __all__ = [
     "async_keep",
     "async_supersession",
     "async_verify",
+    "cascade",
     "clarify",
     "commit",
     "first_error",
