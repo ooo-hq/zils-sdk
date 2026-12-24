@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.35 — 2026-12-24
+
+- Added Wave 3 Zils Primitives v2 across Python (`zils_sdk`) and TypeScript (`@zils/sdk`):
+  - Evidence-backed `verify` / `async_verify` (`evidence_units` / `evidenceUnits`) returning structured `evidence_refs` (local quote slices, offsets, caller IDs) and `coverage` metadata (`checked_sufficient` / `checked_contradicts`).
+  - `first_error` / `async_first_error` (`firstError`): `allow_clean` (`allowClean`) companion Noul check so clean traces return `step=None` (`is_clean=True`), plus 2-pass `window_size` (`windowSize`) localization for long trajectories with `evidence_refs` and `coverage` (`located_only`).
+  - `keep` / `async_keep`: `mode="independent_noul"` batched per-item filtering with honest empty-set (`[]`) support.
+- Upgraded `cascade` / `async_cascade` with `CalibrationProfile` (loadable directly from `zils fit run --json` via `CalibrationProfile.from_fit_report` / `calibrationProfileFromFitReport`) and `DriftBreaker` rolling online spot-check circuit breaker (`source="circuit_open"`).
+- Added zero-dependency agent-memory lifecycle plugins (`zils_sdk.memory` and `@zils/sdk` `memory.ts`): `MemoryLifecycleGate`, `ZilsMem0Memory`, `ZilsLangMemStore`, `ZilsGraphitiGuard`, and `createZilsMem0Adapter`, plus cookbook recipes in `examples/memory-plugins/`.
+
 ## 0.4.34 — 2026-12-23
 
 - Routed `clarify` / `async_clarify` to the hosted calibrated `zils-clarify`
