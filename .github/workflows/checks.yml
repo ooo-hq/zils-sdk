@@ -30,13 +30,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ matrix.node }}
-      - run: python -m pip install -r requirements/dev.txt "./packages/python[mcp,merge]"
+      - run: python -m pip install -r requirements/dev.txt "./packages/python[langchain,mcp,merge]"
       - run: npm ci --prefix packages/typescript
+      - run: npm ci --prefix packages/ai-sdk
       - run: make check PYTHON=python
       - run: python -m build packages/python
       - run: |
           mkdir -p .private
           npm pack ./packages/typescript --pack-destination .private
+          npm pack ./packages/ai-sdk --pack-destination .private
   npm-cli:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10

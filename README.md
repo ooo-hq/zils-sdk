@@ -38,6 +38,7 @@ an MCP server for coding agents.
 |---|---|---|---|
 | [`@zils/cli`](https://www.npmjs.com/package/@zils/cli) | `zils` command and MCP server | `npm install -g @zils/cli` | [packages/cli](packages/cli) |
 | [`@zils/sdk`](https://www.npmjs.com/package/@zils/sdk) | TypeScript/JavaScript client | `npm install @zils/sdk` | [packages/typescript](packages/typescript) |
+| [`@zils/ai-sdk`](https://www.npmjs.com/package/@zils/ai-sdk) | Vercel AI SDK v4 decision provider | `npm install @zils/ai-sdk ai` | [packages/ai-sdk](packages/ai-sdk) |
 | `zils-sdk` | Python client, CLI and MCP server | from this repository ([below](#install)) | [packages/python](packages/python) |
 
 **Contents:** [Where Zils fits](#where-does-zils-fit-in-your-code) ·

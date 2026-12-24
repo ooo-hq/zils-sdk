@@ -5,6 +5,7 @@ check:
 	$(PYTHON) -m ruff check packages/python packages/cli
 	$(PYTHON) -m ruff format --check packages/python packages/cli
 	npm --prefix packages/typescript test
+	npm --prefix packages/ai-sdk test
 	$(PYTHON) -m unittest discover -s packages/python/tests -v
 
 check-integration:
