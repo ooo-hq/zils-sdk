@@ -1,5 +1,8 @@
 import {
   ZilsClient,
+  DriftBreaker,
+  MemoryLifecycleGate,
+  calibrationProfileFromFitReport,
   cascade,
   noul,
   choice,
@@ -140,12 +143,48 @@ async function typed(client: ZilsClient) {
   const casSource: 'zils' | 'fallback' | 'abstained' = cas.source;
   const casTeam: 'billing' | 'support' = cas.zilsResponse.answers.team.choice;
   const casFb: string | undefined = cas.fallbackResult;
+  const verWithUnits = await verify(client, {
+    claim: 'Q4 revenue was $4.2M.',
+    evidenceUnits: [{ id: 'doc_1', text: 'Q4 revenue was $4.2M.' }],
+  });
+  const feClean = await firstError(client, {
+    task: 'Check trace',
+    steps: ['Step A', 'Step B'],
+    allowClean: true,
+    windowSize: 2,
+  });
+  const feCleanStep: number | null = feClean.result.step;
+  const kpInd = await keep(client, {
+    goal: 'Relevant items',
+    items: ['One'],
+    mode: 'independent_noul',
+    threshold: 0.6,
+  });
+  const profile = calibrationProfileFromFitReport({
+    model: 'zils-shared',
+    questions: { refund: { status: 'ok', threshold: 0.85 } },
+  });
+  const breaker = new DriftBreaker({ spotCheckRate: 0.05 });
+  const casGuarded = await cascade(client, {
+    state: 'Refund',
+    questions: { refund: noul('Refund?') },
+    profile,
+    driftBreaker: breaker,
+    fallback: async () => false,
+  });
+  const gate = new MemoryLifecycleGate(client);
+  const plan = await gate.planWrite('Cap flights at $600.', [{ id: 'm1', text: 'Cap flights at $500.' }]);
   void ToolBlockedError;
   void UnverifiedOutputError;
   void guardOutput;
   void casSource;
   void casTeam;
   void casFb;
+  void verWithUnits;
+  void feCleanStep;
+  void kpInd;
+  void casGuarded;
+  void plan;
 
   return {
     probability, label, billable, index, relativeStrength, grouped,

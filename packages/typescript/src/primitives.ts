@@ -1,10 +1,18 @@
-import { choice } from '@typesafe-ai/sdk';
-import type { ChoiceQuestion, ChoiceResponse, JsonValue, RequestOptions } from '@typesafe-ai/sdk';
+import { choice, noul } from '@typesafe-ai/sdk';
+import type {
+  ChoiceQuestion,
+  ChoiceResponse,
+  JsonValue,
+  NoulResponse,
+  Question,
+  RequestOptions,
+} from '@typesafe-ai/sdk';
 import type { Usage, ZilsClient } from './index.js';
 import type { SupersessionCall, SupersessionChoiceAnswer } from './supersession.js';
 
 export const MAX_FIRST_ERROR_STEPS = 255;
 export const MAX_KEEP_ITEMS = 64;
+export const MAX_EVIDENCE_UNITS = 32;
 export const APPROVE_MODEL = 'zils-approve';
 export const VERIFY_MODEL = 'zils-verify';
 export const COMMIT_MODEL = 'zils-commit';
@@ -17,6 +25,36 @@ export type CommitAction = 'commit' | 'skip';
 export type ClarifyAction = 'act' | 'ask';
 export type ApproveAction = 'allow' | 'block';
 export type VerifyVerdict = 'verified' | 'unverified';
+export type KeepMode = 'rank' | 'independent_noul';
+export type EvidenceRole = 'supporting' | 'contradicting' | 'failing_step' | 'constraint';
+export type ClaimStatus = 'checked_sufficient' | 'checked_contradicts' | 'located_only';
+
+export interface EvidenceUnit {
+  id: string;
+  text: string;
+  path?: string;
+  field?: string;
+  turn?: number;
+}
+
+export interface EvidenceRef {
+  id: string;
+  role: EvidenceRole;
+  quote: string;
+  start: number;
+  end: number;
+  probability: number;
+  path?: string;
+  field?: string;
+  turn?: number;
+}
+
+export interface CoverageMeta {
+  checked_units: number;
+  total_units: number;
+  truncated: boolean;
+  claim_status: ClaimStatus;
+}
 
 export interface CommitRequest {
   text: string;
@@ -64,7 +102,9 @@ export interface ClarifyResponse {
   usage: Usage;
 }
 
-export type FirstErrorStepInput = string | { agent?: string; content: string };
+export type FirstErrorStepInput =
+  | string
+  | { id?: string; agent?: string; content: string; path?: string; field?: string; turn?: number };
 
 export interface FirstErrorRequest {
   task: string;
@@ -72,6 +112,10 @@ export interface FirstErrorRequest {
   expectedAnswer?: string;
   maxStepChars?: number;
   topK?: number;
+  allowClean?: boolean;
+  cleanThreshold?: number;
+  windowSize?: number;
+  includeEvidence?: boolean;
   model?: string;
 }
 
@@ -81,17 +125,21 @@ export interface FirstErrorCandidate {
   probability: number;
 }
 
-export interface FirstErrorResult {
-  step: number;
+export interface FirstErrorResult<StepT extends number | null = number> {
+  step: StepT;
   agent: string | null;
   confidence: number;
   top_steps: FirstErrorCandidate[];
   probabilities: Record<string, number>;
+  is_clean?: boolean;
+  clean_probability?: number;
+  evidence_refs?: EvidenceRef[];
+  coverage?: CoverageMeta;
 }
 
-export interface FirstErrorResponse {
+export interface FirstErrorResponse<StepT extends number | null = number> {
   model: string;
-  result: FirstErrorResult;
+  result: FirstErrorResult<StepT>;
   calls: SupersessionCall[];
   usage: Usage;
 }
@@ -100,6 +148,8 @@ export interface KeepRequest {
   goal: string;
   items: readonly string[];
   topK?: number;
+  mode?: KeepMode;
+  threshold?: number;
   model?: string;
 }
 
@@ -112,6 +162,8 @@ export interface KeepResult {
   selected: number[];
   ranked: KeepRankedItem[];
   probabilities: Record<string, number>;
+  mode?: KeepMode;
+  threshold?: number;
 }
 
 export interface KeepResponse {
@@ -143,19 +195,25 @@ export interface ApproveResponse {
   usage: Usage;
 }
 
-export interface VerifyRequest {
-  evidence: string;
+interface VerifyRequestBase {
   claim: string;
   query?: string;
   threshold?: number;
+  supportThreshold?: number;
   model?: string;
 }
+
+export type VerifyRequest =
+  | (VerifyRequestBase & { evidence: string; evidenceUnits?: readonly EvidenceUnit[] })
+  | (VerifyRequestBase & { evidence?: string; evidenceUnits: readonly EvidenceUnit[] });
 
 export interface VerifyResult {
   verdict: VerifyVerdict;
   confidence: number;
   probabilities: Record<string, number>;
   threshold: number;
+  evidence_refs?: EvidenceRef[];
+  coverage?: CoverageMeta;
 }
 
 export interface VerifyResponse {
@@ -261,6 +319,94 @@ const VERIFY_CRITERIA = {
   unverified:
     'Output contains at least one unsupported claim, hallucinated detail, or contradiction to the evidence.',
 };
+
+const FIRST_ERROR_HAS_ERROR_INSTRUCTIONS =
+  'Does this trajectory contain a decisive mistake, wrong tool call, bad reasoning step, ' +
+  'or failure that caused the task to fail? Answer yes if there is an error, no if the ' +
+  'trajectory is clean and successful.';
+
+const KEEP_INDEPENDENT_INSTRUCTIONS = (label: string) =>
+  `Decide whether candidate item '${label}' is directly relevant and worth keeping to fulfill ` +
+  "the user's goal, considering the full set of candidate items.";
+
+const VERIFY_UNIT_SUPPORT_INSTRUCTIONS = (uid: string) =>
+  `Does evidence unit [${uid}] directly support or provide relevant facts for the agent's output claim?`;
+
+function sumUsage(usages: Usage[]): Usage {
+  const input_tokens = usages.reduce((acc, u) => acc + u.input_tokens, 0);
+  const output_tokens = usages.reduce((acc, u) => acc + u.output_tokens, 0);
+  const hasAllBillable = usages.every(u => u.billable_input_tokens !== undefined);
+  return hasAllBillable
+    ? {
+        input_tokens,
+        billable_input_tokens: usages.reduce((acc, u) => acc + (u.billable_input_tokens ?? 0), 0),
+        output_tokens,
+      }
+    : { input_tokens, output_tokens };
+}
+
+function extractNoulProb(
+  answers: Record<string, unknown> | undefined,
+  qid: string,
+  primitive: string,
+): number {
+  const raw = answers?.[qid] as NoulResponse | undefined;
+  if (!raw || raw.type !== 'noul' || typeof raw.noul !== 'number' || !Number.isFinite(raw.noul)) {
+    throw new Error(`${primitive} response is missing noul answer '${qid}'.`);
+  }
+  return raw.noul;
+}
+
+function normalizeEvidenceUnits(units: unknown, primitive: string): EvidenceUnit[] {
+  if (!Array.isArray(units) || units.length === 0) {
+    throw new Error(`${primitive} evidenceUnits must be a nonempty array of EvidenceUnit objects.`);
+  }
+  if (units.length > MAX_EVIDENCE_UNITS) {
+    throw new Error(`${primitive} accepts at most ${MAX_EVIDENCE_UNITS} evidenceUnits.`);
+  }
+  const seen = new Set<string>();
+  return units.map((raw, idx) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error(`${primitive} evidenceUnits[${idx}] must be an object with 'id' and 'text'.`);
+    }
+    const obj = raw as Record<string, unknown>;
+    const id = requireNonemptyStr(obj.id, `${primitive} evidenceUnits[${idx}].id`);
+    if (seen.has(id)) throw new Error(`Duplicate evidence unit id '${id}'.`);
+    seen.add(id);
+    const text = requireNonemptyStr(obj.text, `${primitive} evidenceUnits[${idx}].text`);
+    const unit: EvidenceUnit = { id, text };
+    if (obj.path !== undefined) unit.path = requireNonemptyStr(obj.path, `${primitive} evidenceUnits[${idx}].path`);
+    if (obj.field !== undefined) unit.field = requireNonemptyStr(obj.field, `${primitive} evidenceUnits[${idx}].field`);
+    if (obj.turn !== undefined) {
+      if (typeof obj.turn !== 'number' || !Number.isInteger(obj.turn) || obj.turn < 0) {
+        throw new Error(`${primitive} evidenceUnits[${idx}].turn must be a non-negative integer.`);
+      }
+      unit.turn = obj.turn;
+    }
+    return unit;
+  });
+}
+
+function makeEvidenceRef(
+  unit: EvidenceUnit,
+  role: EvidenceRole,
+  probability: number,
+  maxQuoteChars = 240,
+): EvidenceRef {
+  const end = Math.min(unit.text.length, maxQuoteChars);
+  const ref: EvidenceRef = {
+    id: unit.id,
+    role,
+    quote: unit.text.slice(0, end),
+    start: 0,
+    end,
+    probability,
+  };
+  if (unit.path !== undefined) ref.path = unit.path;
+  if (unit.field !== undefined) ref.field = unit.field;
+  if (unit.turn !== undefined) ref.turn = unit.turn;
+  return ref;
+}
 
 function requireNonemptyStr(value: unknown, name: string): string {
   if (typeof value !== 'string' || value.includes('\0') || !value.trim()) {
@@ -451,12 +597,112 @@ export async function clarify(
   };
 }
 
-/** Locate the earliest decisive failing step in a multi-step agent trajectory in one pass. */
+interface NormalizedStep {
+  index: number;
+  id: string;
+  agent: string | null;
+  content: string;
+  path?: string;
+  field?: string;
+  turn?: number;
+}
+
+function buildFirstErrorPayload(
+  cleanTask: string,
+  cleanGt: string | undefined,
+  subset: readonly NormalizedStep[],
+  maxStepChars: number,
+  allowClean: boolean,
+) {
+  const lines: string[] = [];
+  const criteria: Record<string, string> = {};
+  let truncated = false;
+  for (const step of subset) {
+    let flat = step.content.replace(/\s+/g, ' ').trim();
+    if (flat.length > maxStepChars) {
+      truncated = true;
+      const half = Math.max(1, Math.floor(maxStepChars / 2));
+      flat = `${flat.slice(0, half)} ... ${flat.slice(-half)}`;
+    }
+    if (step.agent !== null) {
+      lines.push(`[s${step.index} | ${step.agent}] ${flat}`);
+      criteria[`s${step.index}`] = `Step ${step.index} (${step.agent})`;
+    } else {
+      lines.push(`[s${step.index}] ${flat}`);
+      criteria[`s${step.index}`] = `Step ${step.index}`;
+    }
+  }
+  const state: Record<string, JsonValue> = { task: cleanTask, trajectory: lines.join('\n') };
+  if (cleanGt !== undefined) state.expected_answer = cleanGt;
+  const choiceQ = choice(
+    cleanGt !== undefined ? FIRST_ERROR_WITH_GT_INSTRUCTIONS : FIRST_ERROR_NO_GT_INSTRUCTIONS,
+    criteria,
+  );
+  const questions: Record<string, Question> = { first_error: choiceQ };
+  if (allowClean) {
+    questions.has_error = noul(FIRST_ERROR_HAS_ERROR_INSTRUCTIONS);
+  }
+  return { state, choiceQ, questions, truncated };
+}
+
+function extractChoiceFromAnswers(
+  answers: Record<string, unknown> | undefined,
+  qid: string,
+  question: ChoiceQuestion<Record<string, string>>,
+  primitive: string,
+): SupersessionChoiceAnswer {
+  const raw = answers?.[qid] as ChoiceResponse<Record<string, string>> | undefined;
+  if (!raw || raw.type !== 'choice' || !raw.probabilities || typeof raw.probabilities !== 'object') {
+    throw new Error(`${primitive} response is missing choice answer '${qid}'.`);
+  }
+  const expectedKeys = Object.keys(question.criteria);
+  const probs = raw.probabilities;
+  const probKeys = Object.keys(probs);
+  if (
+    probKeys.length !== expectedKeys.length ||
+    !expectedKeys.every(
+      k => Object.prototype.hasOwnProperty.call(probs, k) && typeof probs[k] === 'number' && Number.isFinite(probs[k]),
+    ) ||
+    !expectedKeys.includes(raw.choice)
+  ) {
+    throw new Error(`${primitive} response returned invalid options for '${qid}'.`);
+  }
+  return { choice: raw.choice, probabilities: { ...probs } };
+}
+
+function partitionWindows(steps: NormalizedStep[], windowSize: number): NormalizedStep[][] {
+  const windows: NormalizedStep[][] = [];
+  for (let i = 0; i < steps.length; i += windowSize) {
+    windows.push(steps.slice(i, i + windowSize));
+  }
+  if (windows.length >= 2 && windows[windows.length - 1].length === 1) {
+    windows[windows.length - 2].push(windows[windows.length - 1][0]);
+    windows.pop();
+  }
+  return windows;
+}
+
+/** Locate the earliest decisive failing step in a multi-step agent trajectory. */
+export async function firstError(
+  client: Pick<ZilsClient, 'systemOne'>,
+  request: FirstErrorRequest & { allowClean: true },
+  options?: RequestOptions,
+): Promise<FirstErrorResponse<number | null>>;
+export async function firstError(
+  client: Pick<ZilsClient, 'systemOne'>,
+  request: FirstErrorRequest & { allowClean?: false },
+  options?: RequestOptions,
+): Promise<FirstErrorResponse<number>>;
 export async function firstError(
   client: Pick<ZilsClient, 'systemOne'>,
   request: FirstErrorRequest,
   options?: RequestOptions,
-): Promise<FirstErrorResponse> {
+): Promise<FirstErrorResponse<number | null>>;
+export async function firstError(
+  client: Pick<ZilsClient, 'systemOne'>,
+  request: FirstErrorRequest,
+  options?: RequestOptions,
+): Promise<FirstErrorResponse<number | null>> {
   const cleanTask = requireNonemptyStr(request.task, 'First Error task');
   const cleanGt = optionalStr(request.expectedAnswer, 'First Error expectedAnswer');
   if (!Array.isArray(request.steps)) {
@@ -465,119 +711,244 @@ export async function firstError(
   if (request.steps.length < 2 || request.steps.length > MAX_FIRST_ERROR_STEPS) {
     throw new Error(`First Error requires between 2 and ${MAX_FIRST_ERROR_STEPS} steps.`);
   }
-  const normalized: Array<{ agent: string | null; content: string }> = request.steps.map((item, idx) => {
+  const normalized: NormalizedStep[] = request.steps.map((item, idx) => {
     if (typeof item === 'string') {
-      return { agent: null, content: requireNonemptyStr(item, `Step ${idx}`) };
+      return { index: idx, id: `s${idx}`, agent: null, content: requireNonemptyStr(item, `Step ${idx}`) };
     }
     if (item && typeof item === 'object' && !Array.isArray(item)) {
-      const content = requireNonemptyStr((item as { content?: unknown }).content, `Step ${idx} content`);
-      const agent = optionalStr((item as { agent?: unknown }).agent, `Step ${idx} agent`) ?? null;
-      return { agent, content };
+      const obj = item as Record<string, unknown>;
+      const content = requireNonemptyStr(obj.content, `Step ${idx} content`);
+      const agent = optionalStr(obj.agent, `Step ${idx} agent`) ?? null;
+      const id = optionalStr(obj.id, `Step ${idx} id`) ?? `s${idx}`;
+      const step: NormalizedStep = { index: idx, id, agent, content };
+      if (obj.path !== undefined) step.path = requireNonemptyStr(obj.path, `Step ${idx} path`);
+      if (obj.field !== undefined) step.field = requireNonemptyStr(obj.field, `Step ${idx} field`);
+      if (obj.turn !== undefined) {
+        if (typeof obj.turn !== 'number' || !Number.isInteger(obj.turn) || obj.turn < 0) {
+          throw new Error(`Step ${idx} turn must be a non-negative integer.`);
+        }
+        step.turn = obj.turn;
+      }
+      return step;
     }
     throw new Error(`Step ${idx} must be a string or object with 'content'.`);
   });
 
   const maxStepChars = validatePositiveInt(request.maxStepChars ?? 400, 'maxStepChars');
   const topK = validatePositiveInt(request.topK ?? Math.min(3, normalized.length), 'topK', normalized.length);
-
-  const lines: string[] = [];
-  const criteria: Record<string, string> = {};
-  for (let i = 0; i < normalized.length; i += 1) {
-    const { agent, content } = normalized[i];
-    let flat = content.replace(/\s+/g, ' ').trim();
-    if (flat.length > maxStepChars) {
-      const half = Math.max(1, Math.floor(maxStepChars / 2));
-      flat = `${flat.slice(0, half)} ... ${flat.slice(-half)}`;
-    }
-    if (agent !== null) {
-      lines.push(`[s${i} | ${agent}] ${flat}`);
-      criteria[`s${i}`] = `Step ${i} (${agent})`;
-    } else {
-      lines.push(`[s${i}] ${flat}`);
-      criteria[`s${i}`] = `Step ${i}`;
-    }
+  const allowClean = request.allowClean ?? false;
+  if (typeof allowClean !== 'boolean') throw new Error('allowClean must be a boolean.');
+  const cleanThreshold = validateThreshold(request.cleanThreshold ?? 0.5, 'cleanThreshold');
+  let windowSize: number | undefined;
+  if (request.windowSize !== undefined) {
+    windowSize = validatePositiveInt(request.windowSize, 'windowSize', MAX_FIRST_ERROR_STEPS);
+    if (windowSize < 2) throw new Error('windowSize must be at least 2.');
   }
+  const wantEvidence = Boolean(request.includeEvidence) || windowSize !== undefined;
 
-  const state: Record<string, JsonValue> = { task: cleanTask, trajectory: lines.join('\n') };
-  if (cleanGt !== undefined) state.expected_answer = cleanGt;
-  const question = choice(
-    cleanGt !== undefined ? FIRST_ERROR_WITH_GT_INSTRUCTIONS : FIRST_ERROR_NO_GT_INSTRUCTIONS,
-    criteria,
-  );
-  const { model, answer, call, usage } = await runSingleChoice(
-    client,
-    state,
-    'first_error',
-    question,
-    request.model,
-    options,
-    'First Error',
-  );
-  const probs = answer.probabilities;
-  const ranked = Array.from({ length: normalized.length }, (_, i) => i).sort(
-    (a, b) => probs[`s${b}`] - probs[`s${a}`] || a - b,
-  );
-  const best = ranked[0];
-  const top_steps: FirstErrorCandidate[] = ranked.slice(0, topK).map(i => ({
-    step: i,
-    agent: normalized[i].agent,
-    probability: probs[`s${i}`],
-  }));
-  return {
-    model,
-    result: {
-      step: best,
-      agent: normalized[best].agent,
-      confidence: probs[`s${best}`],
+  const finalize = (
+    model: string,
+    calls: SupersessionCall[],
+    usages: Usage[],
+    probs: Record<string, number>,
+    subset: readonly NormalizedStep[],
+    pError: number | undefined,
+    truncated: boolean,
+  ): FirstErrorResponse<number | null> => {
+    const byIdx = new Map(subset.map(s => [s.index, s]));
+    const ranked = Array.from(byIdx.keys()).sort((a, b) => probs[`s${b}`] - probs[`s${a}`] || a - b);
+    const best = ranked[0];
+    const bestStep = byIdx.get(best)!;
+    const top_steps: FirstErrorCandidate[] = ranked.slice(0, Math.min(topK, ranked.length)).map(i => ({
+      step: i,
+      agent: byIdx.get(i)!.agent,
+      probability: probs[`s${i}`],
+    }));
+    const isClean = allowClean && pError !== undefined && pError < cleanThreshold;
+    const result: FirstErrorResult<number | null> = {
+      step: isClean ? null : best,
+      agent: isClean ? null : bestStep.agent,
+      confidence: isClean && pError !== undefined ? 1 - pError : probs[`s${best}`],
       top_steps,
       probabilities: probs,
-    },
-    calls: [call],
-    usage,
+    };
+    if (allowClean && pError !== undefined) {
+      result.is_clean = isClean;
+      result.clean_probability = 1 - pError;
+    }
+    if (wantEvidence) {
+      const unit: EvidenceUnit = {
+        id: bestStep.id,
+        text: bestStep.content,
+        ...(bestStep.path !== undefined ? { path: bestStep.path } : {}),
+        ...(bestStep.field !== undefined ? { field: bestStep.field } : {}),
+        ...(bestStep.turn !== undefined ? { turn: bestStep.turn } : {}),
+      };
+      result.evidence_refs = isClean ? [] : [makeEvidenceRef(unit, 'failing_step', probs[`s${best}`])];
+      result.coverage = {
+        checked_units: normalized.length,
+        total_units: normalized.length,
+        truncated,
+        claim_status: 'located_only',
+      };
+    }
+    return { model, result, calls, usage: sumUsage(usages) };
   };
+
+  if (windowSize === undefined || normalized.length <= windowSize) {
+    const { state, choiceQ, questions, truncated } = buildFirstErrorPayload(
+      cleanTask,
+      cleanGt,
+      normalized,
+      maxStepChars,
+      allowClean,
+    );
+    const resp = await client.systemOne({ state, questions, model: request.model }, options);
+    if (typeof resp.model !== 'string' || !resp.model.trim()) {
+      throw new Error('First Error response contains invalid model metadata.');
+    }
+    const usage = validateUsage(resp.usage, 'First Error');
+    const rawAnswers = resp.answers as unknown as Record<string, unknown> | undefined;
+    const answer = extractChoiceFromAnswers(rawAnswers, 'first_error', choiceQ, 'First Error');
+    const pError = allowClean ? extractNoulProb(rawAnswers, 'has_error', 'First Error') : undefined;
+    const call: SupersessionCall = { state, answers: { first_error: answer }, usage };
+    return finalize(resp.model, [call], [usage], answer.probabilities, normalized, pError, truncated);
+  }
+
+  // 2-pass windowed localization for long trajectories
+  const calls: SupersessionCall[] = [];
+  const usages: Usage[] = [];
+  const shortlist: NormalizedStep[] = [];
+  let anyTruncated = false;
+  let model = '';
+  for (const win of partitionWindows(normalized, windowSize)) {
+    const { state, choiceQ, questions, truncated } = buildFirstErrorPayload(
+      cleanTask,
+      cleanGt,
+      win,
+      maxStepChars,
+      false,
+    );
+    anyTruncated = anyTruncated || truncated;
+    const resp = await client.systemOne({ state, questions, model: request.model }, options);
+    if (typeof resp.model !== 'string' || !resp.model.trim()) {
+      throw new Error('First Error response contains invalid model metadata.');
+    }
+    model = resp.model;
+    const usage = validateUsage(resp.usage, 'First Error');
+    const rawAnswers = resp.answers as unknown as Record<string, unknown> | undefined;
+    const answer = extractChoiceFromAnswers(rawAnswers, 'first_error', choiceQ, 'First Error');
+    calls.push({ state, answers: { first_error: answer }, usage });
+    usages.push(usage);
+    const best = [...win].sort(
+      (a, b) => answer.probabilities[`s${b.index}`] - answer.probabilities[`s${a.index}`] || a.index - b.index,
+    )[0];
+    shortlist.push(best);
+  }
+
+  const finalReq = buildFirstErrorPayload(cleanTask, cleanGt, shortlist, maxStepChars, allowClean);
+  anyTruncated = anyTruncated || finalReq.truncated;
+  const fResp = await client.systemOne(
+    { state: finalReq.state, questions: finalReq.questions, model: request.model },
+    options,
+  );
+  if (typeof fResp.model !== 'string' || !fResp.model.trim()) {
+    throw new Error('First Error response contains invalid model metadata.');
+  }
+  model = fResp.model;
+  const fUsage = validateUsage(fResp.usage, 'First Error');
+  const fRaw = fResp.answers as unknown as Record<string, unknown> | undefined;
+  const fAnswer = extractChoiceFromAnswers(fRaw, 'first_error', finalReq.choiceQ, 'First Error');
+  const pError = allowClean ? extractNoulProb(fRaw, 'has_error', 'First Error') : undefined;
+  calls.push({ state: finalReq.state, answers: { first_error: fAnswer }, usage: fUsage });
+  usages.push(fUsage);
+  return finalize(model, calls, usages, fAnswer.probabilities, shortlist, pError, anyTruncated);
 }
 
-/** Rank chronological candidate excerpts or tool-output blocks for a goal in one pass. */
+/** Rank or independently filter candidate excerpts or memories for a goal in one pass. */
 export async function keep(
   client: Pick<ZilsClient, 'systemOne'>,
   request: KeepRequest,
   options?: RequestOptions,
 ): Promise<KeepResponse> {
   const cleanGoal = requireNonemptyStr(request.goal, 'Keep goal');
+  const mode: KeepMode = request.mode ?? 'rank';
+  if (mode !== 'rank' && mode !== 'independent_noul') {
+    throw new Error("Keep mode must be 'rank' or 'independent_noul'.");
+  }
+  const threshold = validateThreshold(request.threshold ?? 0.5, 'threshold');
   if (!Array.isArray(request.items)) {
     throw new Error('Keep items must be an array of strings.');
   }
-  if (request.items.length < 2 || request.items.length > MAX_KEEP_ITEMS) {
-    throw new Error(`Keep requires between 2 and ${MAX_KEEP_ITEMS} items.`);
+  const minItems = mode === 'independent_noul' ? 1 : 2;
+  if (request.items.length < minItems || request.items.length > MAX_KEEP_ITEMS) {
+    throw new Error(`Keep requires between ${minItems} and ${MAX_KEEP_ITEMS} items.`);
   }
   const cleanItems = request.items.map((item, idx) => requireNonemptyStr(item, `Keep item ${idx}`));
-  const topK = validatePositiveInt(request.topK ?? 1, 'topK', cleanItems.length);
-  const criteria: Record<string, string> = {};
-  for (let i = 0; i < cleanItems.length; i += 1) {
-    criteria[`b${i + 1}`] = `${i + 1}: ${cleanItems[i]}`;
+
+  if (mode === 'rank') {
+    const topK = validatePositiveInt(request.topK ?? 1, 'topK', cleanItems.length);
+    const criteria: Record<string, string> = {};
+    for (let i = 0; i < cleanItems.length; i += 1) {
+      criteria[`b${i + 1}`] = `${i + 1}: ${cleanItems[i]}`;
+    }
+    const state: Record<string, JsonValue> = { goal: cleanGoal };
+    const question = choice(KEEP_INSTRUCTIONS, criteria);
+    const { model, answer, call, usage } = await runSingleChoice(
+      client,
+      state,
+      'keep',
+      question,
+      request.model,
+      options,
+      'Keep',
+    );
+    const probs = answer.probabilities;
+    const order = Array.from({ length: cleanItems.length }, (_, i) => i).sort(
+      (a, b) => probs[`b${b + 1}`] - probs[`b${a + 1}`] || a - b,
+    );
+    const ranked: KeepRankedItem[] = order.map(i => ({
+      index: i,
+      probability: probs[`b${i + 1}`],
+    }));
+    return {
+      model,
+      result: { selected: order.slice(0, topK), ranked, probabilities: probs },
+      calls: [call],
+      usage,
+    };
   }
-  const state: Record<string, JsonValue> = { goal: cleanGoal };
-  const question = choice(KEEP_INSTRUCTIONS, criteria);
-  const { model, answer, call, usage } = await runSingleChoice(
-    client,
-    state,
-    'keep',
-    question,
-    request.model,
-    options,
-    'Keep',
-  );
-  const probs = answer.probabilities;
+
+  const topK = request.topK === undefined ? undefined : validatePositiveInt(request.topK, 'topK', cleanItems.length);
+  const candidates: Record<string, string> = {};
+  const questions: Record<string, Question> = {};
+  for (let i = 0; i < cleanItems.length; i += 1) {
+    const label = `b${i + 1}`;
+    candidates[label] = cleanItems[i];
+    questions[label] = noul(KEEP_INDEPENDENT_INSTRUCTIONS(label));
+  }
+  const state: Record<string, JsonValue> = { goal: cleanGoal, candidates };
+  const resp = await client.systemOne({ state, questions, model: request.model }, options);
+  if (typeof resp.model !== 'string' || !resp.model.trim()) {
+    throw new Error('Keep response contains invalid model metadata.');
+  }
+  const usage = validateUsage(resp.usage, 'Keep');
+  const rawAnswers = resp.answers as unknown as Record<string, unknown> | undefined;
+  const probs: Record<string, number> = {};
+  for (let i = 0; i < cleanItems.length; i += 1) {
+    const label = `b${i + 1}`;
+    probs[label] = extractNoulProb(rawAnswers, label, 'Keep');
+  }
   const order = Array.from({ length: cleanItems.length }, (_, i) => i).sort(
     (a, b) => probs[`b${b + 1}`] - probs[`b${a + 1}`] || a - b,
   );
-  const ranked: KeepRankedItem[] = order.map(i => ({
-    index: i,
-    probability: probs[`b${i + 1}`],
-  }));
+  const ranked: KeepRankedItem[] = order.map(i => ({ index: i, probability: probs[`b${i + 1}`] }));
+  const passing = order.filter(i => probs[`b${i + 1}`] >= threshold);
+  const selected = topK === undefined ? passing : passing.slice(0, topK);
+  const call: SupersessionCall = { state, answers: {}, usage };
   return {
-    model,
-    result: { selected: order.slice(0, topK), ranked, probabilities: probs },
+    model: resp.model,
+    result: { selected, ranked, probabilities: probs, mode: 'independent_noul', threshold },
     calls: [call],
     usage,
   };
@@ -627,32 +998,92 @@ export async function verify(
   request: VerifyRequest,
   options?: RequestOptions,
 ): Promise<VerifyResponse> {
-  const cleanEvidence = requireNonemptyStr(request.evidence, 'Verify evidence');
   const cleanClaim = requireNonemptyStr(request.claim, 'Verify claim');
   const cleanQuery = optionalStr(request.query, 'Verify query');
   const threshold = validateThreshold(request.threshold ?? 0.5);
+  const supportThreshold = validateThreshold(request.supportThreshold ?? 0.5, 'supportThreshold');
+
+  let cleanUnits: EvidenceUnit[] | undefined;
+  let cleanEvidence: string;
+  if (request.evidenceUnits !== undefined) {
+    cleanUnits = normalizeEvidenceUnits(request.evidenceUnits, 'Verify');
+    const rendered = cleanUnits.map(u => `[${u.id}] ${u.text}`).join('\n');
+    cleanEvidence =
+      request.evidence !== undefined
+        ? `${requireNonemptyStr(request.evidence, 'Verify evidence')}\n\n${rendered}`
+        : rendered;
+  } else {
+    cleanEvidence = requireNonemptyStr(request.evidence, 'Verify evidence');
+  }
 
   const state: Record<string, JsonValue> = {};
   if (cleanQuery !== undefined) state.query = cleanQuery;
   state.evidence = cleanEvidence;
   state.agent_output = cleanClaim;
 
-  const question = choice(VERIFY_INSTRUCTIONS, VERIFY_CRITERIA);
-  const { model, answer, call, usage } = await runSingleChoice(
-    client,
-    state,
-    'verify',
-    question,
-    resolvePrimitiveModel(client, request.model, VERIFY_MODEL),
-    options,
-    'Verify',
-  );
+  const choiceQ = choice(VERIFY_INSTRUCTIONS, VERIFY_CRITERIA);
+  const modelToUse = resolvePrimitiveModel(client, request.model, VERIFY_MODEL);
+
+  if (cleanUnits === undefined) {
+    const { model, answer, call, usage } = await runSingleChoice(
+      client,
+      state,
+      'verify',
+      choiceQ,
+      modelToUse,
+      options,
+      'Verify',
+    );
+    const probs = answer.probabilities;
+    const verdict: VerifyVerdict = probs.unverified >= threshold ? 'unverified' : 'verified';
+    const confidence = verdict === 'unverified' ? probs.unverified : probs.verified;
+    return {
+      model,
+      result: { verdict, confidence, probabilities: probs, threshold },
+      calls: [call],
+      usage,
+    };
+  }
+
+  const questions: Record<string, Question> = { verify: choiceQ };
+  for (let i = 0; i < cleanUnits.length; i += 1) {
+    questions[`u${i}`] = noul(VERIFY_UNIT_SUPPORT_INSTRUCTIONS(cleanUnits[i].id));
+  }
+  const resp = await client.systemOne({ state, questions, model: modelToUse }, options);
+  if (typeof resp.model !== 'string' || !resp.model.trim()) {
+    throw new Error('Verify response contains invalid model metadata.');
+  }
+  const usage = validateUsage(resp.usage, 'Verify');
+  const rawAnswers = resp.answers as unknown as Record<string, unknown> | undefined;
+  const answer = extractChoiceFromAnswers(rawAnswers, 'verify', choiceQ, 'Verify');
   const probs = answer.probabilities;
   const verdict: VerifyVerdict = probs.unverified >= threshold ? 'unverified' : 'verified';
   const confidence = verdict === 'unverified' ? probs.unverified : probs.verified;
+  const role: EvidenceRole = verdict === 'verified' ? 'supporting' : 'contradicting';
+  const refs: EvidenceRef[] = [];
+  for (let i = 0; i < cleanUnits.length; i += 1) {
+    const prob = extractNoulProb(rawAnswers, `u${i}`, 'Verify');
+    if (prob >= supportThreshold) {
+      refs.push(makeEvidenceRef(cleanUnits[i], role, prob));
+    }
+  }
+  refs.sort((a, b) => b.probability - a.probability);
+  const call: SupersessionCall = { state, answers: { verify: answer }, usage };
   return {
-    model,
-    result: { verdict, confidence, probabilities: probs, threshold },
+    model: resp.model,
+    result: {
+      verdict,
+      confidence,
+      probabilities: probs,
+      threshold,
+      evidence_refs: refs,
+      coverage: {
+        checked_units: cleanUnits.length,
+        total_units: cleanUnits.length,
+        truncated: false,
+        claim_status: verdict === 'verified' ? 'checked_sufficient' : 'checked_contradicts',
+      },
+    },
     calls: [call],
     usage,
   };
