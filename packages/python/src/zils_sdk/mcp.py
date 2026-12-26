@@ -140,18 +140,24 @@ def build_server():
         Decision logs from record() (a log, or a folder with one log per episode): decide picks the logged
         question when there are several, questions is fit's questions object or file (wording and options);
         each episode stays in one split, and repeats of an earlier situation are left out and counted.
+        An OpenAI fine-tuning file (chat JSONL): the last assistant message is the answer; decide picks a field when
+        that answer is JSON with several.
         Writes train/calibration/test JSONL to out (never overwriting) and returns the counts, the answers per
         split, the cost ceiling and the submit command.
         """
 
         def work():
-            if training_prepare.is_log(input):
+            openai = training_prepare.is_openai(input)
+            if openai or training_prepare.is_log(input):
                 if read or group:
                     raise ValueError(
                         "--read and --group are for tables. In a log the state is what the model reads, and "
                         "each episode stays together."
                     )
-                return training_prepare.prepare_log(
+                prepare = (
+                    training_prepare.prepare_openai if openai else training_prepare.prepare_log
+                )
+                return prepare(
                     input,
                     questions=questions_from(questions),
                     decide=decide,

@@ -107,17 +107,19 @@ def add_parser(subparsers):
     )
     prepare = commands.add_parser(
         "prepare",
-        help="Turn a CSV, TSV, JSON or JSONL file, or decision logs from record(), into train/calibration/test "
-        "splits (no login, nothing sent)",
+        help="Turn a CSV, TSV, JSON or JSONL file, an OpenAI fine-tuning file, or decision logs from record(), into "
+        "train/calibration/test splits (no login, nothing sent)",
     )
     prepare.add_argument(
         "input",
         type=Path,
-        help="Examples: one row or object per example; or a record() log, or a folder of them (one per episode)",
+        help="Examples: one row or object per example; an OpenAI fine-tuning JSONL; or a record() log, or a folder "
+        "of them (one per episode)",
     )
     prepare.add_argument(
         "--decide",
-        help="Column holding the right answer; for logs, the logged question (needed when they hold several)",
+        help="Column holding the right answer; for logs, the logged question; for OpenAI files, the "
+        "answer's JSON field (needed when they hold several)",
     )
     prepare.add_argument(
         "--questions",
@@ -209,8 +211,14 @@ def prepare_log(args):
             "--read and --group are for tables. In a log the state is what the model reads, and each episode "
             "(a file in the folder, or an episode field) stays together."
         )
-    return training_prepare.prepare_log(
-        args.input if hasattr(args, "input") else args.log,
+    source = args.input if hasattr(args, "input") else args.log
+    prepare = (
+        training_prepare.prepare_openai
+        if training_prepare.is_openai(source)
+        else training_prepare.prepare_log
+    )
+    return prepare(
+        source,
         questions=load_questions(args.questions),
         decide=args.decide,
         question=args.question,
@@ -221,19 +229,30 @@ def prepare_log(args):
 
 def render_prepared_log(result):
     named = result["decide"] if result["decide"] != result["question"] else result["name"]
+    chats = "untrained_left_out" in result  # an OpenAI file: one example per row, no episodes
     lines = [
-        f"Wrote {sum(result['counts'].values())} decisions for “{named}” from {result['episodes']} "
-        "episodes: " + ", ".join(f"{n} {s}" for s, n in result["counts"].items()),
+        f"Wrote {sum(result['counts'].values())} "
+        + (
+            f"examples for “{named}”: "
+            if chats
+            else f"decisions for “{named}” from {result['episodes']} episodes: "
+        )
+        + ", ".join(f"{n} {s}" for s, n in result["counts"].items()),
         "Question: " + result["question"],
         "Answers: " + ", ".join(result["answers"]),
     ]
     if result["repeats_left_out"]:
         conflicting = result["conflicting_repeats"]
         lines.append(
-            f"Left out {result['repeats_left_out']} repeats of a situation already logged"
+            f"Left out {result['repeats_left_out']} repeats of "
+            + ("an earlier example" if chats else "a situation already logged")
             + (f" ({conflicting} with a different answer)" if conflicting else "")
             + "."
         )
+    if result.get("untrained_left_out"):
+        lines.append(f"Left out {result['untrained_left_out']} rows with weight 0.")
+    if result.get("note"):
+        lines.append(result["note"])
     lines += [
         f"Training will cost at most ${result['ceiling_usd']:.2f}.",
         "Next: " + result["next"],
@@ -246,7 +265,9 @@ def run(args):
     if action == "guide":
         print(training_guide.command_line(), end="")
         return
-    if action == "prepare" and training_prepare.is_log(args.input):
+    if action == "prepare" and (
+        training_prepare.is_log(args.input) or training_prepare.is_openai(args.input)
+    ):
         result = prepare_log(args)
         print(json.dumps(result, ensure_ascii=False) if args.json else render_prepared_log(result))
         return
