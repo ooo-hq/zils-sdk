@@ -428,8 +428,9 @@ def _openai_answers(message, place) -> dict[str, str]:
     calls = message.get("tool_calls") or []
     if len(calls) > 1:
         raise ValueError(f"{place}: the answer makes {len(calls)} tool calls; a decision has one.")
+    text = None if calls else _content(message, place)
     try:
-        text = calls[0]["function"]["arguments"] if calls else _content(message, place)
+        text = calls[0]["function"]["arguments"] if calls else text
         parsed = json.loads(text)
     except (KeyError, TypeError):
         raise ValueError(f"{place}: the tool call has no function arguments.") from None

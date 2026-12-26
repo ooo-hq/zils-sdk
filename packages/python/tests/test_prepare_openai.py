@@ -151,6 +151,9 @@ class PrepareOpenAI(unittest.TestCase):
         image = row([{"type": "image_url", "image_url": {"url": "https://x"}}], "tech")
         with self.assertRaisesRegex(ValueError, ":31.*image"):
             self.prepare([*tickets(), image])
+        answer = row("ticket", [{"type": "refusal", "refusal": "no"}])
+        with self.assertRaisesRegex(ValueError, ":31.*text only"):
+            self.prepare([*tickets(), answer])
         with self.assertRaisesRegex(ValueError, ":31.*assistant"):
             self.prepare([*tickets(), {"messages": [{"role": "user", "content": "hi"}]}])
 
