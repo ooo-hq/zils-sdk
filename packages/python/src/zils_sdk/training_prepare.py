@@ -397,15 +397,168 @@ def _log_entries(source):
             yield episode, entry, f"{path.name}:{number}"
 
 
-def prepare_log(source, *, questions=None, decide=None, question=None, out=None, name=None) -> dict:
+def is_openai(path) -> bool:
+    """An OpenAI fine-tuning file: JSON Lines whose first object holds a chat in "messages"."""
+    path = Path(path)
+    if path.suffix.lower() not in (".jsonl", ".ndjson") or not path.is_file():
+        return False
+    with path.open(encoding="utf-8-sig") as handle:
+        for line in handle:
+            if line.strip():
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    return False
+                return isinstance(entry, dict) and isinstance(entry.get("messages"), list)
+    return False
+
+
+def _content(message, place) -> str:
+    """A chat message's text; OpenAI allows a string or a list of parts."""
+    content = message.get("content")
+    if isinstance(content, list):
+        if not all(isinstance(p, dict) and isinstance(p.get("text"), str) for p in content):
+            raise ValueError(f"{place}: image and audio parts cannot be prepared here; text only.")
+        content = "\n".join(part["text"] for part in content)
+    return content.strip() if isinstance(content, str) else ""
+
+
+def _openai_answers(message, place) -> dict[str, str]:
+    """{field: answer} from the last assistant message: JSON fields, one tool call's arguments, or the whole text."""
+    calls = message.get("tool_calls") or []
+    if len(calls) > 1:
+        raise ValueError(f"{place}: the answer makes {len(calls)} tool calls; a decision has one.")
+    text = None if calls else _content(message, place)
+    try:
+        text = calls[0]["function"]["arguments"] if calls else text
+        parsed = json.loads(text)
+    except (KeyError, TypeError):
+        raise ValueError(f"{place}: the tool call has no function arguments.") from None
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict):
+        # Lists and nested objects are not one-of-a-list answers.
+        return {
+            key: "null" if value is None else _text(value)
+            for key, value in parsed.items()
+            if not isinstance(value, dict | list)
+        }
+    return {"answer": text}
+
+
+def prepare_openai(
+    source, *, decide=None, question=None, questions=None, out=None, name=None
+) -> dict:
+    """Training splits from an OpenAI fine-tuning file, for a fine-tuned model that picks from a fixed list.
+
+    The last assistant message is the answer; `decide` picks a field when it is JSON with several. A system prompt
+    shared by every row becomes the wording of the decision; prompts that vary stay with their example. Rows whose
+    answer has weight 0 were not trained on by OpenAI and are left out and counted."""
+    source = Path(source)
+    rows, untrained = [], 0
+    for number, line in enumerate(source.read_text(encoding="utf-8-sig").splitlines(), start=1):
+        if not line.strip():
+            continue
+        place = f"{source.name}:{number}"
+        try:
+            messages = json.loads(line)["messages"]
+            roles = [message["role"] for message in messages]
+        except (ValueError, KeyError, TypeError):
+            raise ValueError(f"{place} is not an OpenAI chat example with messages.") from None
+        if not roles or roles[-1] != "assistant":
+            raise ValueError(f"{place}: the last message must be the assistant's answer.")
+        if messages[-1].get("weight") == 0:
+            untrained += 1
+            continue
+        system = "\n\n".join(
+            _content(m, place) for m in messages if m["role"] in ("system", "developer")
+        )
+        turns = [
+            {"role": m["role"], "content": _content(m, place)}
+            for m in messages[:-1]
+            if m["role"] not in ("system", "developer")
+        ]
+        if not any(turn["content"] for turn in turns):
+            raise ValueError(f"{place}: there is no user message for the model to read.")
+        state = turns[0]["content"] if len(turns) == 1 else turns
+        rows.append((place, system, state, _openai_answers(messages[-1], place)))
+    if not rows:
+        raise ValueError(f"{source.name} has no trained examples.")
+
+    fields = list(dict.fromkeys(field for *_, answers in rows for field in answers))
+    if decide is None:
+        if len(fields) != 1:
+            raise ValueError(
+                f"The answers hold {len(fields)} fields ({', '.join(fields)}). Train one at a time: pass --decide "
+                "with one of them."
+            )
+        decide = fields[0]
+    missing = [place for place, *_, answers in rows if not answers.get(decide)]
+    if missing:
+        raise ValueError(
+            f"{missing[0]}: no single answer for “{decide}” ({len(missing)} of {len(rows)} rows). "
+            f"Fields found: {', '.join(fields)}."
+        )
+    outcomes = {answers[decide] for *_, answers in rows}
+    if len(outcomes) > max(2, len(rows) // 2) or any(len(o) > 100 for o in outcomes):
+        raise ValueError(
+            f"“{decide}” has {len(outcomes):,} different values in {len(rows):,} rows, some up to "
+            f"{max(map(len, outcomes)):,} characters: that is not a short list of answers. Zils replaces fine-tuned "
+            "models that choose from a list, not ones that write text."
+        )
+
+    systems = {system for _, system, *_ in rows}
+    shared = systems.pop() if len(systems) == 1 else None
+    note = None
+    if question is None and not (questions or {}).get(decide):
+        if shared and len(shared) <= 1000:
+            question = shared
+        else:
+            question = "Choose the answer for this example."
+            if decide != "answer":
+                question = f"Choose the {decide.replace('_', ' ')} for this example."
+            if shared:
+                note = (
+                    f"The system prompt is {len(shared):,} characters, over the 1,000 a question may hold, so it was "
+                    "left out. Pass --question with a short version of the decision."
+                )
+    result = prepare_log(
+        source,
+        questions=questions,
+        decide=decide,
+        question=question,
+        out=out,
+        name=name or _slug(source.stem if decide == "answer" else f"{source.stem}-{decide}"),
+        entries=[
+            (
+                None,  # each example is its own case
+                {
+                    "question": decide,
+                    "state": state
+                    if shared is not None
+                    else {"instructions": system, "input": state},
+                    "answer": answers[decide],
+                },
+                place,
+            )
+            for place, system, state, answers in rows
+        ],
+    )
+    return {**result, "untrained_left_out": untrained, **({"note": note} if note else {})}
+
+
+def prepare_log(
+    source, *, questions=None, decide=None, question=None, out=None, name=None, entries=None
+) -> dict:
     """Training splits from decision logs written by `record` (or the same shape by hand).
 
     Each episode (a log file in a folder, or an "episode" field) stays in one split, so the test measures new
     episodes. The program's state is kept as JSON. A situation already logged earlier is left out and counted: the
     service refuses one situation in two splits. `questions` is fit's questions file ({id: {type, instructions,
     criteria}}); without it the options are the answers seen and the question id is the wording. Cases use the
-    current training layout: the wording in state.decision, the program's state in state.information."""
-    entries = list(_log_entries(source))
+    current training layout: the wording in state.decision, the program's state in state.information.
+    `entries` are decisions already read from another format (prepare_openai)."""
+    entries = list(_log_entries(source)) if entries is None else entries
     asked = sorted({entry["question"] for _, entry, _ in entries})
     if decide is None:
         if len(asked) != 1:

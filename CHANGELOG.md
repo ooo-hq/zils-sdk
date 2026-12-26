@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `zils train prepare` (and MCP `train_prepare`) reads OpenAI fine-tuning files: chat JSONL
+  whose last assistant message is a label, a JSON field or a tool call's arguments.
+
 ## 0.4.35 — 2026-12-24
 
 - Added Wave 3 Zils Primitives v2 across Python (`zils_sdk`) and TypeScript (`@zils/sdk`):

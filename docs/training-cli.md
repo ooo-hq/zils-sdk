@@ -95,6 +95,26 @@ from the file `zils fit scan` writes. Each episode stays in one split, the logge
 state is kept as JSON, and repeats of an earlier situation are left out and
 counted. `zils fit train` does this and submits in one step.
 
+### From an OpenAI fine-tuning file
+
+`prepare` reads the chat JSONL you uploaded to OpenAI, when the fine-tuned model
+picks from a list:
+
+```sh
+zils train prepare openai-train.jsonl
+```
+
+- The last assistant message is the answer: plain text, one field of a JSON
+  object, or the arguments of a single tool call. When the JSON holds several
+  fields, `--decide` picks one; train one decision at a time.
+- A system prompt shared by every row becomes the wording of the decision. Over
+  1,000 characters it is left out with a note; pass a short `--question`. Prompts
+  that differ between rows stay with their example.
+- Rows whose answer has `weight` 0 are left out and counted. Images, and answers
+  that are written text rather than a short list, are refused.
+
+It also writes `held-out.jsonl` and `held-out-questions.json` for `zils fit run`.
+
 The rules match the zils.ai training page, so the same file gives the same
 splits in both: one choice question per row, about 70/15/15 by rows, every
 answer in all three splits, and identical rows refused. The command prints the
