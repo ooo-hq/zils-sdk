@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.36 — 2026-12-26
 
 - `zils train prepare` (and MCP `train_prepare`) reads OpenAI fine-tuning files: chat JSONL
   whose last assistant message is a label, a JSON field or a tool call's arguments.
